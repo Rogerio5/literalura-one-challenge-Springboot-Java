@@ -1,5 +1,7 @@
 package br.com.literalura.model;
 
+import br.com.literalura.validation.AnoNaoFuturo;
+
 import jakarta.persistence.*;
 import jakarta.validation.constraints.*;
 import lombok.*;
@@ -20,11 +22,11 @@ public class Autor {
 
     @NotNull(message = "O ano de nascimento deve ser informado")
     @Min(value = 1000, message = "Ano de nascimento deve ser maior que 1000")
-    @Max(value = 2025, message = "Ano de nascimento não pode ser maior que o ano atual")
+    @AnoNaoFuturo(message = "Ano de nascimento não pode ser maior que o ano atual")
     private Integer anoNascimento;
 
     @Min(value = 1000, message = "Ano de falecimento deve ser maior que 1000")
-    @Max(value = 2025, message = "Ano de falecimento não pode ser maior que o ano atual")
+    @AnoNaoFuturo(message = "Ano de falecimento não pode ser maior que o ano atual")
     private Integer anoFalecimento;
 
     @AssertTrue(message = "Ano de falecimento deve ser maior que ano de nascimento")

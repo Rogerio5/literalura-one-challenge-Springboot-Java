@@ -1,0 +1,772 @@
+{
+  "info": {
+    "_postman_id": "a691d4a4-7813-4056-97b9-8e8be59614c8",
+    "name": "LiterAlura Enterprise - Read Only Regression",
+    "description": "Read-only REST regression with JSON, error sanitization, OpenAPI and scoped Request ID validation.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "item": [
+        {
+          "name": "P01 - Actuator Health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Content-Type JSON\", function () {",
+                  "    const contentType = pm.response.headers.get(\"Content-Type\") || \"\";",
+                  "    pm.expect(contentType.toLowerCase()).to.include(\"application/json\");",
+                  "});",
+                  "",
+                  "pm.test(\"Valid JSON response\", function () {",
+                  "    pm.expect(function () {",
+                  "        pm.response.json();",
+                  "    }).not.to.throw();",
+                  "});",
+                  "",
+                  "pm.test(\"Actuator status UP\", function () {",
+                  "    pm.expect(pm.response.json().status).to.eql(\"UP\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "type": "text",
+                "value": "application/json",
+                "key": "Accept"
+              }
+            ],
+            "url": "{{baseUrl}}/actuator/health",
+            "description": "Read-only regression scenario."
+          },
+          "response": []
+        },
+        {
+          "name": "P02 - Listar livros",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Content-Type JSON\", function () {",
+                  "    const contentType = pm.response.headers.get(\"Content-Type\") || \"\";",
+                  "    pm.expect(contentType.toLowerCase()).to.include(\"application/json\");",
+                  "});",
+                  "",
+                  "pm.test(\"Valid JSON response\", function () {",
+                  "    pm.expect(function () {",
+                  "        pm.response.json();",
+                  "    }).not.to.throw();",
+                  "});",
+                  "",
+                  "pm.test(\"Books response is an array\", function () {",
+                  "    pm.expect(pm.response.json()).to.be.an(\"array\");",
+                  "});",
+                  "",
+                  "pm.test(\"Book items have valid structure\", function () {",
+                  "    const books = pm.response.json();",
+                  "",
+                  "    books.forEach(function (book) {",
+                  "        pm.expect(book).to.be.an(\"object\");",
+                  "        pm.expect(book.id).to.be.a(\"number\");",
+                  "        pm.expect(book.titulo).to.be.a(\"string\");",
+                  "    });",
+                  "});",
+                  "",
+                  "pm.test(\"Request ID present\", function () {",
+                  "    const requestId = pm.response.headers.get(\"X-Request-ID\");",
+                  "    pm.expect(requestId).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "type": "text",
+                "value": "application/json",
+                "key": "Accept"
+              }
+            ],
+            "url": "{{baseUrl}}/livros",
+            "description": "Read-only regression scenario."
+          },
+          "response": []
+        },
+        {
+          "name": "P03 - Listar autores",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Content-Type JSON\", function () {",
+                  "    const contentType = pm.response.headers.get(\"Content-Type\") || \"\";",
+                  "    pm.expect(contentType.toLowerCase()).to.include(\"application/json\");",
+                  "});",
+                  "",
+                  "pm.test(\"Valid JSON response\", function () {",
+                  "    pm.expect(function () {",
+                  "        pm.response.json();",
+                  "    }).not.to.throw();",
+                  "});",
+                  "",
+                  "pm.test(\"Authors response is an array\", function () {",
+                  "    pm.expect(pm.response.json()).to.be.an(\"array\");",
+                  "});",
+                  "",
+                  "pm.test(\"Author items have valid structure\", function () {",
+                  "    const authors = pm.response.json();",
+                  "",
+                  "    authors.forEach(function (author) {",
+                  "        pm.expect(author).to.be.an(\"object\");",
+                  "        pm.expect(author.id).to.be.a(\"number\");",
+                  "        pm.expect(author.nome).to.be.a(\"string\");",
+                  "    });",
+                  "});",
+                  "",
+                  "pm.test(\"Request ID present\", function () {",
+                  "    const requestId = pm.response.headers.get(\"X-Request-ID\");",
+                  "    pm.expect(requestId).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "type": "text",
+                "value": "application/json",
+                "key": "Accept"
+              }
+            ],
+            "url": "{{baseUrl}}/autores",
+            "description": "Read-only regression scenario."
+          },
+          "response": []
+        },
+        {
+          "name": "P04 - Monitoramento Kafka",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Content-Type JSON\", function () {",
+                  "    const contentType = pm.response.headers.get(\"Content-Type\") || \"\";",
+                  "    pm.expect(contentType.toLowerCase()).to.include(\"application/json\");",
+                  "});",
+                  "",
+                  "pm.test(\"Valid JSON response\", function () {",
+                  "    pm.expect(function () {",
+                  "        pm.response.json();",
+                  "    }).not.to.throw();",
+                  "});",
+                  "",
+                  "pm.test(\"Kafka monitoring is a JSON array\", function () {",
+                  "    pm.expect(pm.response.json()).to.be.an(\"array\");",
+                  "});",
+                  "",
+                  "pm.test(\"Request ID present\", function () {",
+                  "    const requestId = pm.response.headers.get(\"X-Request-ID\");",
+                  "    pm.expect(requestId).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "type": "text",
+                "value": "application/json",
+                "key": "Accept"
+              }
+            ],
+            "url": "{{baseUrl}}/monitoramento/kafka",
+            "description": "Read-only regression scenario."
+          },
+          "response": []
+        },
+        {
+          "name": "P05 - Contrato OpenAPI",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Content-Type JSON\", function () {",
+                  "    const contentType = pm.response.headers.get(\"Content-Type\") || \"\";",
+                  "    pm.expect(contentType.toLowerCase()).to.include(\"application/json\");",
+                  "});",
+                  "",
+                  "pm.test(\"Valid JSON response\", function () {",
+                  "    pm.expect(function () {",
+                  "        pm.response.json();",
+                  "    }).not.to.throw();",
+                  "});",
+                  "",
+                  "pm.test(\"Enterprise API title\", function () {",
+                  "    pm.expect(pm.response.json().info.title)",
+                  "        .to.eql(\"LiterAlura Enterprise API\");",
+                  "});",
+                  "",
+                  "pm.test(\"Enterprise API version\", function () {",
+                  "    pm.expect(pm.response.json().info.version)",
+                  "        .to.eql(\"3.1.0\");",
+                  "});",
+                  "",
+                  "pm.test(\"OpenAPI specification version\", function () {",
+                  "    pm.expect(pm.response.json().openapi)",
+                  "        .to.match(/^3\\./);",
+                  "});",
+                  "",
+                  "pm.test(\"Eleven REST operations preserved\", function () {",
+                  "    const doc = pm.response.json();",
+                  "    const methods = [",
+                  "        \"get\", \"post\", \"put\", \"delete\",",
+                  "        \"patch\", \"head\", \"options\", \"trace\"",
+                  "    ];",
+                  "",
+                  "    let count = 0;",
+                  "",
+                  "    Object.keys(doc.paths).forEach(function (path) {",
+                  "        Object.keys(doc.paths[path]).forEach(function (method) {",
+                  "            if (methods.includes(method)) {",
+                  "                count++;",
+                  "            }",
+                  "        });",
+                  "    });",
+                  "",
+                  "    pm.expect(count).to.eql(11);",
+                  "});",
+                  "",
+                  "pm.test(\"ErrorResponse schema contains six fields\", function () {",
+                  "    const properties = pm.response.json()",
+                  "        .components.schemas.ErrorResponse.properties;",
+                  "",
+                  "    [",
+                  "        \"timestamp\",",
+                  "        \"status\",",
+                  "        \"error\",",
+                  "        \"message\",",
+                  "        \"path\",",
+                  "        \"fieldErrors\"",
+                  "    ].forEach(function (field) {",
+                  "        pm.expect(properties).to.have.property(field);",
+                  "    });",
+                  "});",
+                  "",
+                  "pm.test(\"Request ID present\", function () {",
+                  "    const requestId = pm.response.headers.get(\"X-Request-ID\");",
+                  "    pm.expect(requestId).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "type": "text",
+                "value": "application/json",
+                "key": "Accept"
+              }
+            ],
+            "url": "{{baseUrl}}/v3/api-docs",
+            "description": "Read-only regression scenario."
+          },
+          "response": []
+        }
+      ],
+      "name": "01 - Positive scenarios"
+    },
+    {
+      "item": [
+        {
+          "name": "N01 - ID invalido de livro",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test(\"Content-Type JSON\", function () {",
+                  "    const contentType = pm.response.headers.get(\"Content-Type\") || \"\";",
+                  "    pm.expect(contentType.toLowerCase()).to.include(\"application/json\");",
+                  "});",
+                  "",
+                  "pm.test(\"Valid JSON response\", function () {",
+                  "    pm.expect(function () {",
+                  "        pm.response.json();",
+                  "    }).not.to.throw();",
+                  "});",
+                  "",
+                  "pm.test(\"Standard error response structure\", function () {",
+                  "    const error = pm.response.json();",
+                  "",
+                  "    pm.expect(error).to.be.an(\"object\");",
+                  "",
+                  "    [",
+                  "        \"timestamp\",",
+                  "        \"status\",",
+                  "        \"error\",",
+                  "        \"message\",",
+                  "        \"path\"",
+                  "    ].forEach(function (field) {",
+                  "        pm.expect(error).to.have.property(field);",
+                  "    });",
+                  "",
+                  "    pm.expect(error.timestamp).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(error.error).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(error.message).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(error.path).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "",
+                  "pm.test(\"Error status matches HTTP response\", function () {",
+                  "    pm.expect(pm.response.json().status)",
+                  "        .to.eql(pm.response.code);",
+                  "});",
+                  "",
+                  "pm.test(\"Error path matches request\", function () {",
+                  "    pm.expect(pm.response.json().path)",
+                  "        .to.eql(pm.request.url.getPath());",
+                  "});",
+                  "",
+                  "pm.test(\"Error response does not expose internals\", function () {",
+                  "    const error = pm.response.json();",
+                  "    const text = JSON.stringify(error);",
+                  "",
+                  "    pm.expect(error).not.to.have.property(\"trace\");",
+                  "    pm.expect(error).not.to.have.property(\"exception\");",
+                  "    pm.expect(error).not.to.have.property(\"stackTrace\");",
+                  "",
+                  "    pm.expect(text).not.to.match(",
+                  "        /java\\.lang\\.|org\\.springframework\\.|org\\.hibernate\\.|jdbc:|SQLException|NullPointerException/i",
+                  "    );",
+                  "});",
+                  "",
+                  "pm.test(\"Request ID present\", function () {",
+                  "    const requestId = pm.response.headers.get(\"X-Request-ID\");",
+                  "    pm.expect(requestId).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "type": "text",
+                "value": "application/json",
+                "key": "Accept"
+              }
+            ],
+            "url": "{{baseUrl}}/livros/invalido",
+            "description": "Read-only regression scenario."
+          },
+          "response": []
+        },
+        {
+          "name": "N02 - ID invalido de autor",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test(\"Content-Type JSON\", function () {",
+                  "    const contentType = pm.response.headers.get(\"Content-Type\") || \"\";",
+                  "    pm.expect(contentType.toLowerCase()).to.include(\"application/json\");",
+                  "});",
+                  "",
+                  "pm.test(\"Valid JSON response\", function () {",
+                  "    pm.expect(function () {",
+                  "        pm.response.json();",
+                  "    }).not.to.throw();",
+                  "});",
+                  "",
+                  "pm.test(\"Standard error response structure\", function () {",
+                  "    const error = pm.response.json();",
+                  "",
+                  "    pm.expect(error).to.be.an(\"object\");",
+                  "",
+                  "    [",
+                  "        \"timestamp\",",
+                  "        \"status\",",
+                  "        \"error\",",
+                  "        \"message\",",
+                  "        \"path\"",
+                  "    ].forEach(function (field) {",
+                  "        pm.expect(error).to.have.property(field);",
+                  "    });",
+                  "",
+                  "    pm.expect(error.timestamp).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(error.error).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(error.message).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(error.path).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "",
+                  "pm.test(\"Error status matches HTTP response\", function () {",
+                  "    pm.expect(pm.response.json().status)",
+                  "        .to.eql(pm.response.code);",
+                  "});",
+                  "",
+                  "pm.test(\"Error path matches request\", function () {",
+                  "    pm.expect(pm.response.json().path)",
+                  "        .to.eql(pm.request.url.getPath());",
+                  "});",
+                  "",
+                  "pm.test(\"Error response does not expose internals\", function () {",
+                  "    const error = pm.response.json();",
+                  "    const text = JSON.stringify(error);",
+                  "",
+                  "    pm.expect(error).not.to.have.property(\"trace\");",
+                  "    pm.expect(error).not.to.have.property(\"exception\");",
+                  "    pm.expect(error).not.to.have.property(\"stackTrace\");",
+                  "",
+                  "    pm.expect(text).not.to.match(",
+                  "        /java\\.lang\\.|org\\.springframework\\.|org\\.hibernate\\.|jdbc:|SQLException|NullPointerException/i",
+                  "    );",
+                  "});",
+                  "",
+                  "pm.test(\"Request ID present\", function () {",
+                  "    const requestId = pm.response.headers.get(\"X-Request-ID\");",
+                  "    pm.expect(requestId).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "type": "text",
+                "value": "application/json",
+                "key": "Accept"
+              }
+            ],
+            "url": "{{baseUrl}}/autores/invalido",
+            "description": "Read-only regression scenario."
+          },
+          "response": []
+        },
+        {
+          "name": "N03 - Livro inexistente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "pm.test(\"Content-Type JSON\", function () {",
+                  "    const contentType = pm.response.headers.get(\"Content-Type\") || \"\";",
+                  "    pm.expect(contentType.toLowerCase()).to.include(\"application/json\");",
+                  "});",
+                  "",
+                  "pm.test(\"Valid JSON response\", function () {",
+                  "    pm.expect(function () {",
+                  "        pm.response.json();",
+                  "    }).not.to.throw();",
+                  "});",
+                  "",
+                  "pm.test(\"Standard error response structure\", function () {",
+                  "    const error = pm.response.json();",
+                  "",
+                  "    pm.expect(error).to.be.an(\"object\");",
+                  "",
+                  "    [",
+                  "        \"timestamp\",",
+                  "        \"status\",",
+                  "        \"error\",",
+                  "        \"message\",",
+                  "        \"path\"",
+                  "    ].forEach(function (field) {",
+                  "        pm.expect(error).to.have.property(field);",
+                  "    });",
+                  "",
+                  "    pm.expect(error.timestamp).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(error.error).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(error.message).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(error.path).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "",
+                  "pm.test(\"Error status matches HTTP response\", function () {",
+                  "    pm.expect(pm.response.json().status)",
+                  "        .to.eql(pm.response.code);",
+                  "});",
+                  "",
+                  "pm.test(\"Error path matches request\", function () {",
+                  "    pm.expect(pm.response.json().path)",
+                  "        .to.eql(pm.request.url.getPath());",
+                  "});",
+                  "",
+                  "pm.test(\"Error response does not expose internals\", function () {",
+                  "    const error = pm.response.json();",
+                  "    const text = JSON.stringify(error);",
+                  "",
+                  "    pm.expect(error).not.to.have.property(\"trace\");",
+                  "    pm.expect(error).not.to.have.property(\"exception\");",
+                  "    pm.expect(error).not.to.have.property(\"stackTrace\");",
+                  "",
+                  "    pm.expect(text).not.to.match(",
+                  "        /java\\.lang\\.|org\\.springframework\\.|org\\.hibernate\\.|jdbc:|SQLException|NullPointerException/i",
+                  "    );",
+                  "});",
+                  "",
+                  "pm.test(\"Request ID present\", function () {",
+                  "    const requestId = pm.response.headers.get(\"X-Request-ID\");",
+                  "    pm.expect(requestId).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "type": "text",
+                "value": "application/json",
+                "key": "Accept"
+              }
+            ],
+            "url": "{{baseUrl}}/livros/9223372036854775807",
+            "description": "Read-only regression scenario."
+          },
+          "response": []
+        },
+        {
+          "name": "N04 - Autor inexistente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "pm.test(\"Content-Type JSON\", function () {",
+                  "    const contentType = pm.response.headers.get(\"Content-Type\") || \"\";",
+                  "    pm.expect(contentType.toLowerCase()).to.include(\"application/json\");",
+                  "});",
+                  "",
+                  "pm.test(\"Valid JSON response\", function () {",
+                  "    pm.expect(function () {",
+                  "        pm.response.json();",
+                  "    }).not.to.throw();",
+                  "});",
+                  "",
+                  "pm.test(\"Standard error response structure\", function () {",
+                  "    const error = pm.response.json();",
+                  "",
+                  "    pm.expect(error).to.be.an(\"object\");",
+                  "",
+                  "    [",
+                  "        \"timestamp\",",
+                  "        \"status\",",
+                  "        \"error\",",
+                  "        \"message\",",
+                  "        \"path\"",
+                  "    ].forEach(function (field) {",
+                  "        pm.expect(error).to.have.property(field);",
+                  "    });",
+                  "",
+                  "    pm.expect(error.timestamp).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(error.error).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(error.message).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(error.path).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "",
+                  "pm.test(\"Error status matches HTTP response\", function () {",
+                  "    pm.expect(pm.response.json().status)",
+                  "        .to.eql(pm.response.code);",
+                  "});",
+                  "",
+                  "pm.test(\"Error path matches request\", function () {",
+                  "    pm.expect(pm.response.json().path)",
+                  "        .to.eql(pm.request.url.getPath());",
+                  "});",
+                  "",
+                  "pm.test(\"Error response does not expose internals\", function () {",
+                  "    const error = pm.response.json();",
+                  "    const text = JSON.stringify(error);",
+                  "",
+                  "    pm.expect(error).not.to.have.property(\"trace\");",
+                  "    pm.expect(error).not.to.have.property(\"exception\");",
+                  "    pm.expect(error).not.to.have.property(\"stackTrace\");",
+                  "",
+                  "    pm.expect(text).not.to.match(",
+                  "        /java\\.lang\\.|org\\.springframework\\.|org\\.hibernate\\.|jdbc:|SQLException|NullPointerException/i",
+                  "    );",
+                  "});",
+                  "",
+                  "pm.test(\"Request ID present\", function () {",
+                  "    const requestId = pm.response.headers.get(\"X-Request-ID\");",
+                  "    pm.expect(requestId).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "type": "text",
+                "value": "application/json",
+                "key": "Accept"
+              }
+            ],
+            "url": "{{baseUrl}}/autores/9223372036854775807",
+            "description": "Read-only regression scenario."
+          },
+          "response": []
+        },
+        {
+          "name": "N05 - Endpoint inexistente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "pm.test(\"Content-Type JSON\", function () {",
+                  "    const contentType = pm.response.headers.get(\"Content-Type\") || \"\";",
+                  "    pm.expect(contentType.toLowerCase()).to.include(\"application/json\");",
+                  "});",
+                  "",
+                  "pm.test(\"Valid JSON response\", function () {",
+                  "    pm.expect(function () {",
+                  "        pm.response.json();",
+                  "    }).not.to.throw();",
+                  "});",
+                  "",
+                  "pm.test(\"Standard error response structure\", function () {",
+                  "    const error = pm.response.json();",
+                  "",
+                  "    pm.expect(error).to.be.an(\"object\");",
+                  "",
+                  "    [",
+                  "        \"timestamp\",",
+                  "        \"status\",",
+                  "        \"error\",",
+                  "        \"message\",",
+                  "        \"path\"",
+                  "    ].forEach(function (field) {",
+                  "        pm.expect(error).to.have.property(field);",
+                  "    });",
+                  "",
+                  "    pm.expect(error.timestamp).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(error.error).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(error.message).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(error.path).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "",
+                  "pm.test(\"Error status matches HTTP response\", function () {",
+                  "    pm.expect(pm.response.json().status)",
+                  "        .to.eql(pm.response.code);",
+                  "});",
+                  "",
+                  "pm.test(\"Error path matches request\", function () {",
+                  "    pm.expect(pm.response.json().path)",
+                  "        .to.eql(pm.request.url.getPath());",
+                  "});",
+                  "",
+                  "pm.test(\"Error response does not expose internals\", function () {",
+                  "    const error = pm.response.json();",
+                  "    const text = JSON.stringify(error);",
+                  "",
+                  "    pm.expect(error).not.to.have.property(\"trace\");",
+                  "    pm.expect(error).not.to.have.property(\"exception\");",
+                  "    pm.expect(error).not.to.have.property(\"stackTrace\");",
+                  "",
+                  "    pm.expect(text).not.to.match(",
+                  "        /java\\.lang\\.|org\\.springframework\\.|org\\.hibernate\\.|jdbc:|SQLException|NullPointerException/i",
+                  "    );",
+                  "});",
+                  "",
+                  "pm.test(\"Request ID present\", function () {",
+                  "    const requestId = pm.response.headers.get(\"X-Request-ID\");",
+                  "    pm.expect(requestId).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "type": "text",
+                "value": "application/json",
+                "key": "Accept"
+              }
+            ],
+            "url": "{{baseUrl}}/__literalura_regression_missing__",
+            "description": "Read-only regression scenario."
+          },
+          "response": []
+        }
+      ],
+      "name": "02 - Negative scenarios"
+    }
+  ]
+}

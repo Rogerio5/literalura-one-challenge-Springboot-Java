@@ -1,0 +1,37 @@
+{
+  "version": "3.1.0",
+  "acceptanceDate": "2026-12-07",
+  "javaTests": {
+    "total": 60,
+    "passed": 60,
+    "suites": 15,
+    "failed": 0,
+    "skipped": 0
+  },
+  "newman": {
+    "requests": 10,
+    "durationMs": 1946,
+    "averageResponseMs": 94,
+    "failed": 0,
+    "assertions": 70
+  },
+  "openApi": {
+    "result": "PASS",
+    "apiVersion": "3.1.0",
+    "operations": 11
+  },
+  "kafka": {
+    "topic": "literalura.livros.criados",
+    "independentlyVerified": true,
+    "isolatedDatabase": "H2",
+    "consumed": true,
+    "published": true
+  },
+  "totalJavaNewmanChecks": 130,
+  "jarSha256": "3e6eaa6155bbc645b6cf5f84ce77c476848f7085b43a37471c85e14f9281f0ed",
+  "dataPreserved": true,
+  "infrastructurePreserved": true,
+  "localDeployment": "PASS",
+  "localTechnicalAcceptance": "PASS",
+  "githubAcceptance": "PENDING"
+}

@@ -1,5 +1,7 @@
 package br.com.literalura.model;
 
+import br.com.literalura.validation.AnoNaoFuturo;
+
 import jakarta.persistence.*;
 import jakarta.validation.constraints.*;
 import lombok.*;
@@ -20,7 +22,7 @@ public class Livro {
 
     @NotNull(message = "O ano de publicação deve ser informado")
     @Min(value = 1000, message = "Ano de publicação deve ser maior que 1000")
-    @Max(value = 2025, message = "Ano de publicação não pode ser maior que o ano atual")
+    @AnoNaoFuturo(message = "Ano de publicação não pode ser maior que o ano atual")
     private Integer anoPublicacao;
 
     // Relacionamento: muitos livros podem ter um autor

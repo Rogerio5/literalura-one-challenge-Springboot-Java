@@ -206,3 +206,29 @@ Detalhes e capturas: [Documentação STAR V3.0](docs/LITERALURA_V30_STAR_EVIDENC
 Desenvolvimento e evolução do projeto: [Rogerio5 no GitHub](https://github.com/Rogerio5).
 
 Projeto originalmente desenvolvido como desafio de aprendizado LiterAlura. Licença: [MIT](LICENSE).
+
+## V3.1.0 - REST API Contract and Acceptance
+
+Local technical acceptance completed successfully.
+
+| Quality gate | Result |
+|---|---|
+| Java regression | 60/60 passed |
+| Postman/Newman assertions | 70/70 passed |
+| REST operations | 11 documented |
+| Kafka producer and consumer | PASS |
+| Referential integrity | PASS |
+| Structured HTTP errors | PASS |
+| Docker deployment | PASS |
+| Local technical acceptance | PASS |
+| GitHub CI acceptance | Pending |
+
+Documentation:
+
+- [V3.1.0 Release Notes](docs/releases/V3.1.0.md)
+- [Acceptance Summary](docs/releases/V3.1.0-acceptance.json)
+- [Postman Regression](postman/README.md)
+
+Swagger UI: http://localhost:8081/swagger-ui/index.html
+
+Next milestone: V3.2 - JWT authentication and API versioning.
