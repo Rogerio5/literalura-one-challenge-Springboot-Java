@@ -284,6 +284,24 @@ jobs:
           path: quarkus-service/target/docker-evidence/
           if-no-files-found: warn
           retention-days: 14
+      - name: Capture Java 21 for benchmark
+        run: echo "BENCH_JAVA21=$JAVA_HOME/bin/java" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Isolated Spring Boot versus Quarkus benchmark
+        run: |
+          export BENCH_JAVA17="$JAVA_HOME/bin/java"
+          bash quarkus-service/scripts/benchmark.sh
+      - name: Publish benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: literalura-v40-benchmark-${{ github.run_id }}-${{ github.run_attempt }}
+          path: quarkus-service/target/benchmark-evidence/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Remove temporary signing keys
         if: always()
         run: |
