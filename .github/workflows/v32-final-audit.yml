@@ -1,0 +1,89 @@
+name: V3.2 final security audit
+on:
+  push:
+    branches: ['feat/v3.2-security-jwt-versioning']
+    paths: ['.github/workflows/v32-final-audit.yml','docs/v32-audit.md','pom.xml','src/**','frontend-v32/**','postman/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    concurrency:
+      group: literalura-v32-maven-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: pom.xml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.15.0'
+      - name: Integrity and secret boundary checks
+        run: |
+          set -euo pipefail
+          git diff --exit-code
+          git merge-base --is-ancestor deb9b7c717b49f604de4003cee1d530f08dfbe5b HEAD
+          python - <<'PY'
+          import subprocess,re,pathlib
+          files=subprocess.check_output(['git','diff','--name-only','deb9b7c717b49f604de4003cee1d530f08dfbe5b','HEAD'],text=True).splitlines()
+          allowed=('.github/workflows/','frontend-v32/','src/','postman/','docs/')
+          assert all(p=='pom.xml' or p.startswith(allowed) for p in files)
+          patterns=[r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----',r'gh[pousr]_[A-Za-z0-9]{30,}',r'github_pat_[A-Za-z0-9_]{30,}',r'AKIA[A-Z0-9]{16}']
+          for p in files:
+              f=pathlib.Path(p)
+              assert not re.search(r'(^|/)\.env($|\.)|\.(pem|p12|jks|key)$',p),p
+              if f.is_file() and not p.endswith('v32-final-audit.yml'):
+                  s=f.read_text(errors='replace')
+                  assert not any(re.search(x,s) for x in patterns),p
+          s=pathlib.Path('src/main/resources/application-security.properties').read_text()
+          for k in ('ADMIN_PASSWORD_HASH','USER_PASSWORD_HASH','JWT_SECRET'):
+              assert '${LITERALURA_'+k+'}' in s
+          print('SOURCE_SCOPE_AND_SECRET_HEURISTICS=PASS')
+          PY
+          git ls-files -z | xargs -0 sha256sum > "$RUNNER_TEMP/source-sha256.txt"
+          sha256sum "$RUNNER_TEMP/source-sha256.txt"
+      - name: Java regression and dependency inventory
+        env:
+          SPRING_PROFILES_ACTIVE: test
+          SPRING_KAFKA_BOOTSTRAP_SERVERS: '127.0.0.1:1'
+          SPRING_KAFKA_LISTENER_AUTO_STARTUP: 'false'
+          LITERALURA_KAFKA_ENABLED: 'false'
+        run: |
+          mvn -B --no-transfer-progress clean verify
+          python - <<'PY'
+          import glob,xml.etree.ElementTree as E
+          r=[E.parse(p).getroot() for p in glob.glob('target/surefire-reports/TEST-*.xml')]
+          assert {k:sum(int(x.get(k,0)) for x in r) for k in ('tests','failures','errors','skipped')}==dict(tests=96,failures=0,errors=0,skipped=0)
+          PY
+          mvn -B --no-transfer-progress dependency:tree -DoutputFile=target/dependency-tree.txt
+          sha256sum target/dependency-tree.txt target/literalura-0.0.1-SNAPSHOT.jar
+      - name: Frontend dependency audit
+        working-directory: frontend-v32
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm audit --audit-level=high
+          npm run build
+      - name: Runtime JAR vulnerability scan
+        run: |
+          set -euo pipefail
+          # Scan the packaged runtime including nested Java archives.
+          docker run --rm -v "$PWD/target:/scan:ro" aquasec/trivy:0.69.3 filesystem --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress /scan/literalura-0.0.1-SNAPSHOT.jar
+      - name: Container vulnerability scan
+        run: |
+          set -euo pipefail
+          for image in postgres:16 apache/kafka:3.9.1; do
+            docker run --rm aquasec/trivy:0.69.3 image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress "$image"
+          done
+      - name: Documentation gate
+        run: |
+          test -s docs/v32-audit.md
+          echo AUDIT_AUTOMATED_GATES=PASS
