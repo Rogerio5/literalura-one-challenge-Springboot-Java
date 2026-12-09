@@ -49,7 +49,7 @@ function Docs({token,onLogout}){
    SwaggerUIBundle({spec:${encoded},dom_id:'#swagger-ui',presets:[SwaggerUIBundle.presets.apis],supportedSubmitMethods:['get'],persistAuthorization:false,validatorUrl:null,requestInterceptor:r=>{const u=new URL(r.url,parentOrigin);if(u.origin!==parentOrigin||r.method.toUpperCase()!=='GET')throw Error('Blocked');return r;},userFetch:async(url,opts)=>{const r=await proxyFetch({url,method:opts?.method||'GET'});return new Response(r.body,{status:r.status,headers:{'Content-Type':'application/json'}});}});`;
    // userFetch support varies by Swagger version; use window.fetch bridge too.
    const shim=`const nativeFetch=window.fetch;window.fetch=async(input,opts={})=>{const url=typeof input==='string'?input:input.url;const r=await proxyFetch({url,method:opts.method||input.method||'GET'});return new Response(r.body,{status:r.status,headers:{'Content-Type':'application/json'}});};`;
-   const script=bridge.replace('SwaggerUIBundle({',shim+'\\nSwaggerUIBundle({');
+   const script=bridge.replace('SwaggerUIBundle({',shim+'\nSwaggerUIBundle({');
    const markup='<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:; connect-src \'none\'"><style>'+css.replace(/<\/style/gi,'<\\/style')+'</style></head><body><div id="swagger-ui"></div><script>'+js.replace(/<\/script/gi,'<\\/script')+'</script><script>'+script.replace(/<\/script/gi,'<\\/script')+'</script></body></html>';
    if(active)setHtml(markup);
   }catch(err){if(active){if(err.status===401)onLogout();else setError('Documentacao indisponivel.');}}
