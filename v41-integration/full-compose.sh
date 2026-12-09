@@ -11,12 +11,22 @@ compose=(docker compose -f v41-integration/compose.full-ci.yml)
 cleanup() {
   "${compose[@]}" down -v --remove-orphans || true
   sudo rm -rf "$V41_RSA_KEYS" "$V41_GATEWAY_KEYS"
+  if [[ -n "${spring_context:-}" ]]; then rm -rf "$spring_context"; fi
 }
 trap cleanup EXIT
 out="$RUNNER_TEMP/v41-evidence"
 mkdir -p "$out"
 docker rm -f -v literalura-v40-ci-db literalura-v40-ci-kafka >/dev/null
-docker build --pull -f v41-integration/Dockerfile.spring -t literalura-v41-spring:ci .
+# Use a minimal temporary build context instead of bypassing the root .dockerignore.
+spring_context="$(mktemp -d "$RUNNER_TEMP/v41-spring-build.XXXXXX")"
+test -s target/literalura-0.0.1-SNAPSHOT.jar
+mkdir -p "$spring_context/target"
+install -m 644 target/literalura-0.0.1-SNAPSHOT.jar "$spring_context/target/literalura-0.0.1-SNAPSHOT.jar"
+install -m 644 v41-integration/Dockerfile.spring "$spring_context/Dockerfile"
+test "$(sha256sum target/literalura-0.0.1-SNAPSHOT.jar | cut -d' ' -f1)" = "$(sha256sum "$spring_context/target/literalura-0.0.1-SNAPSHOT.jar" | cut -d' ' -f1)"
+docker build --pull -t literalura-v41-spring:ci "$spring_context"
+rm -rf "$spring_context"
+echo V41_SPRING_BUILD_CONTEXT=PASS
 docker build --pull -f quarkus-service/docker/Dockerfile.backend -t literalura-v41-quarkus:ci quarkus-service
 docker build --pull -t literalura-v41-gateway:ci v41-integration
 for part in postgres kafka; do docker build --pull -f "quarkus-service/docker/Dockerfile.$part" -t "literalura-v41-$part:ci" quarkus-service; done

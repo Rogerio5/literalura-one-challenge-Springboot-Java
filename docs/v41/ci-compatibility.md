@@ -5,3 +5,7 @@ Run 48432174835, job 148761401604: existing real integration and benchmark passe
 ## Runner compatibility
 
 Run 48433002993, job 148764321826: V41_KAFKA_CLIENT_BINARY=PASS and prior real acceptance passed. Browser installation failed because ubuntu-latest resolved to Ubuntu 26.04, unsupported by Playwright 1.56.1 Chromium. Pin Ubuntu 24.04, retaining Python 3.12, the binary Kafka client, Playwright and all existing acceptance gates. Full Compose and final audit remain pending fresh CI.
+
+## Spring image build context
+
+Run 48434268269, job 148768732527: Python wheel and Playwright installation passed. Spring Maven build passed; Docker COPY failed because the root .dockerignore excludes target. Stage only the already-built JAR and Dockerfile in a temporary minimal context, verify the JAR SHA256 and clean the context. Root .dockerignore and all security gates remain unchanged. Fresh CI acceptance pending.
