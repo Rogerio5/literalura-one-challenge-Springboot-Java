@@ -1,5 +1,29 @@
+FROM golang:1.27.3-alpine AS gosu-builder
+
+ENV CGO_ENABLED=0 \
+    GOTOOLCHAIN=local \
+    GOSUMDB=sum.golang.org \
+    GOBIN=/out
+
+RUN set -eux; \
+    go version; \
+    go install -trimpath github.com/tianon/gosu@v1.19.0; \
+    test -x /out/gosu; \
+    go version -m /out/gosu; \
+    sha256sum /out/gosu
+
 FROM postgres:16.16-alpine3.25
 
 USER root
 
 RUN apk upgrade --no-cache
+
+COPY --from=gosu-builder /out/gosu /usr/local/bin/gosu
+
+RUN set -eux; \
+    chmod 0755 /usr/local/bin/gosu; \
+    gosu --version; \
+    test "$(gosu postgres id -u)" = "$(id -u postgres)"; \
+    test "$(gosu postgres id -g)" = "$(id -g postgres)"; \
+    gosu postgres true; \
+    sha256sum /usr/local/bin/gosu
