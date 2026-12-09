@@ -58,11 +58,21 @@ jobs:
           echo "::add-mask::$password"
           echo "V40_DB_PASSWORD=$password" >> "$GITHUB_ENV"
           POSTGRES_PASSWORD="$password" docker run --pull=always -d --name literalura-v40-ci-db -p 127.0.0.1:5543:5432 -e POSTGRES_PASSWORD -e POSTGRES_USER=literalura_v40_ci -e POSTGRES_DB=literalura_v40_ci postgres:16.16-alpine3.25@sha256:8b1bbf3ac5d470303d7527c747efb286ceda32b3eded14a0af0f5be860c1f8c6
-          for i in $(seq 1 60); do
-            if docker exec literalura-v40-ci-db pg_isready -U literalura_v40_ci -d literalura_v40_ci; then break; fi
+          # The entrypoint's temporary init server listens on Unix sockets only.
+          # Require authenticated TCP SQL against the final server.
+          ready=0
+          for i in $(seq 1 90); do
+            if docker exec literalura-v40-ci-db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" PGCONNECT_TIMEOUT=2 psql -h 127.0.0.1 -U literalura_v40_ci -d literalura_v40_ci -At -v ON_ERROR_STOP=1 -c "SELECT 1"' 2>/dev/null | grep -qx 1; then
+              ready=1
+              break
+            fi
             sleep 1
           done
-          docker exec literalura-v40-ci-db pg_isready -U literalura_v40_ci -d literalura_v40_ci
+          if [[ "$ready" != 1 ]]; then
+            echo "V40_POSTGRES_TCP_SQL_READY=FAIL"
+            exit 1
+          fi
+          echo V40_POSTGRES_TCP_SQL_READY=PASS
           echo V40_POSTGRES_ISOLATED=PASS
       - name: Start isolated Kafka
         run: |
