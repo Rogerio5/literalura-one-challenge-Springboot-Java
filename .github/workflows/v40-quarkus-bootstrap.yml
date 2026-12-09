@@ -108,7 +108,7 @@ jobs:
           l=req('POST','/api/v1/livros',201,{'titulo':'Livro runtime','anoPublicacao':2020,'autor':{'id':a['id']}},admin)
           ap='/api/v1/autores/'+str(a['id']); lp='/api/v1/livros/'+str(l['id'])
           assert req('GET',lp,200,token=user)['autor']['id']==a['id']
-          req('PUT',lp,200,{'titulo':'Atualizado','anoPublicacao':2020,'autor':{'id':a['id']}})
+          req('PUT',lp,200,{'titulo':'Atualizado','anoPublicacao':2020,'autor':{'id':a['id']}},token=admin)
           assert req('DELETE',ap,409,token=admin)['status']==409
           req('DELETE',lp,204,token=admin); req('DELETE',ap,204,token=admin)
           assert req('GET','/api/v1/livros',200,token=user)==[]
