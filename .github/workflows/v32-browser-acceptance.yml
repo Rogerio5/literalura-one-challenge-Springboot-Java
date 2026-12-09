@@ -1,0 +1,170 @@
+name: V3.2 isolated browser acceptance
+on:
+  push:
+    branches: ['feat/v3.2-security-jwt-versioning']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.15.0'
+      - name: Java regression and package
+        env:
+          SPRING_PROFILES_ACTIVE: test
+          SPRING_KAFKA_BOOTSTRAP_SERVERS: '127.0.0.1:1'
+          SPRING_KAFKA_LISTENER_AUTO_STARTUP: 'false'
+          LITERALURA_KAFKA_ENABLED: 'false'
+        run: |
+          mvn -B --no-transfer-progress clean verify
+          python - <<'PY'
+          import glob, xml.etree.ElementTree as E
+          roots = [E.parse(p).getroot() for p in glob.glob('target/surefire-reports/TEST-*.xml')]
+          totals = {k: sum(int(r.get(k,0)) for r in roots) for k in ('tests','failures','errors','skipped')}
+          print(totals)
+          assert totals == dict(tests=96, failures=0, errors=0, skipped=0)
+          PY
+      - name: Frontend build and dependency audit
+        working-directory: frontend-v32
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm audit --audit-level=high
+      - name: Browser tooling
+        run: |
+          mkdir -p "${RUNNER_TEMP}/browser"
+          cd "${RUNNER_TEMP}/browser"
+          npm init -y
+          npm install --save-exact --ignore-scripts playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Isolated runtime and browser checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          lab="$RUNNER_TEMP/literalura"
+          mkdir -p "$lab/lib"
+          jar="$GITHUB_WORKSPACE/target/literalura-0.0.1-SNAPSHOT.jar"
+          unzip -j "$jar" 'BOOT-INF/lib/spring-security-crypto-*.jar' 'BOOT-INF/lib/spring-jcl-*.jar' -d "$lab/lib"
+          export LAB_ADMIN="$(openssl rand -hex 18)"
+          export LAB_USER="$(openssl rand -hex 18)"
+          export LITERALURA_JWT_SECRET="$(openssl rand -base64 48)"
+          cat > "$lab/Hash.java" <<'JAVA'
+          import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+          class Hash {
+            public static void main(String[] args) {
+              System.out.println(new BCryptPasswordEncoder(12).encode(System.getenv(args[0])));
+            }
+          }
+          JAVA
+          export LITERALURA_ADMIN_USERNAME=lab-admin LITERALURA_USER_USERNAME=lab-user
+          export LITERALURA_ADMIN_PASSWORD_HASH="$(java -cp "$lab/lib/*" "$lab/Hash.java" LAB_ADMIN)"
+          export LITERALURA_USER_PASSWORD_HASH="$(java -cp "$lab/lib/*" "$lab/Hash.java" LAB_USER)"
+          export SPRING_PROFILES_ACTIVE=security SERVER_ADDRESS=127.0.0.1 SERVER_PORT=8082
+          export SPRING_DATASOURCE_URL=jdbc:h2:mem:literalura_ci SPRING_DATASOURCE_DRIVER_CLASS_NAME=org.h2.Driver SPRING_DATASOURCE_USERNAME=sa SPRING_DATASOURCE_PASSWORD=
+          export SPRING_JPA_HIBERNATE_DDL_AUTO=create-drop SPRING_SQL_INIT_MODE=never
+          export SPRING_KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:1 SPRING_KAFKA_LISTENER_AUTO_STARTUP=false LITERALURA_KAFKA_ENABLED=false MANAGEMENT_HEALTH_KAFKA_ENABLED=false
+          java -Xmx512m -jar "$jar" >"$lab/backend.log" 2>&1 &
+          backend=$!
+          frontend=
+          trap 'if [[ -n "$frontend" ]]; then kill "$frontend" 2>/dev/null || true; fi; kill "$backend" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8082/actuator/health | grep -q '"status":"UP"'; then break; fi
+            if ! kill -0 "$backend" 2>/dev/null; then tail -40 "$lab/backend.log"; exit 1; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8082/actuator/health | grep -q '"status":"UP"'
+          (cd frontend-v32 && exec node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 5173 --strictPort) >"$lab/frontend.log" 2>&1 &
+          frontend=$!
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          cd "$RUNNER_TEMP/browser"
+          cat > acceptance.mjs <<'JS'
+          import { chromium } from 'playwright';
+          import assert from 'node:assert/strict';
+          const origin = 'http://127.0.0.1:5173';
+          async function request(path, status, token, method='GET', body) {
+            const headers = {Accept:'application/json'};
+            if(token) headers.Authorization = 'Bearer '+token;
+            if(body) headers['Content-Type']='application/json';
+            const r = await fetch(origin+path,{method,headers,body:body?JSON.stringify(body):undefined});
+            assert.equal(r.status,status,path);
+            return r;
+          }
+          async function login(username,password) {
+            const r=await request('/api/v1/auth/login',200,null,'POST',{username,password});
+            const a=await r.json();
+            assert.equal(a.tokenType,'Bearer');
+            assert.ok(a.accessToken && a.expiresIn>0 && a.expiresIn<=3600);
+            return a.accessToken;
+          }
+          const admin=await login('lab-admin',process.env.LAB_ADMIN);
+          const user=await login('lab-user',process.env.LAB_USER);
+          await request('/api/v1/livros',401);
+          await request('/api/v1/livros',200,user);
+          await request('/api/v1/autores',200,user);
+          await request('/api/v1/livros/1',403,user,'DELETE');
+          await request('/v3/api-docs/v1',403,user);
+          const spec=await (await request('/v3/api-docs/v1',200,admin)).json();
+          assert.ok(spec.paths['/api/v1/livros']);
+          assert.ok(spec.components.securitySchemes.bearerAuth);
+          await request('/api/v1/auth/login',401,null,'POST',{username:'lab-user',password:'invalid'});
+          console.log('HTTP_RBAC=PASS');
+          const browser=await chromium.launch({headless:true});
+          try {
+            const context=await browser.newContext();
+            await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+            const page=await context.newPage();
+            const errors=[];
+            page.on('pageerror',e=>errors.push(e.message));
+            await page.goto(origin);
+            await page.locator('#user').fill('lab-admin');
+            await page.locator('#pass').fill(process.env.LAB_ADMIN);
+            await page.getByRole('button',{name:'Entrar',exact:true}).click();
+            await page.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();
+            await page.getByRole('heading',{name:'Catalogo de livros'}).waitFor();
+            await page.getByText('Online',{exact:true}).waitFor();
+            assert.equal(await page.locator('.identity .badge').textContent(),'ADMIN');
+            await page.getByRole('button',{name:'Autores',exact:true}).click();
+            await page.getByRole('heading',{name:'Catalogo de autores'}).waitFor();
+            const popupPromise=context.waitForEvent('page');
+            await page.getByRole('link',{name:'Documentacao'}).click();
+            const docs=await popupPromise;
+            docs.on('pageerror',e=>errors.push(e.message));
+            await docs.locator('#username').fill('lab-admin');
+            await docs.locator('#password').fill(process.env.LAB_ADMIN);
+            await docs.locator('#login-button').click();
+            await docs.locator('#swagger-ui .opblock').first().waitFor();
+            await docs.locator('#logout-button').click();
+            await docs.locator('#login-panel').waitFor({state:'visible'});
+            await docs.close();
+            await page.getByRole('button',{name:'Sair',exact:true}).click();
+            await page.locator('#user').fill('lab-user');
+            await page.locator('#pass').fill(process.env.LAB_USER);
+            await page.getByRole('button',{name:'Entrar',exact:true}).click();
+            await page.getByRole('heading',{name:'Catalogo de livros'}).waitFor();
+            assert.equal(await page.locator('.identity .badge').textContent(),'USER');
+            assert.equal(await page.getByRole('link',{name:'Documentacao'}).count(),0);
+            assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
+            await page.reload();
+            await page.getByRole('heading',{name:'Acessar plataforma'}).waitFor();
+            await page.goto(origin+'/docs-console.html');
+            await page.locator('#username').fill('lab-user');
+            await page.locator('#password').fill(process.env.LAB_USER);
+            await page.locator('#login-button').click();
+            await page.getByText('A documentacao exige perfil ADMIN.',{exact:true}).waitFor();
+            assert.deepEqual(errors,[]);
+            console.log('BROWSER_REACT_SWAGGER=PASS');
+          } finally { await browser.close(); }
+          JS
+          node acceptance.mjs
