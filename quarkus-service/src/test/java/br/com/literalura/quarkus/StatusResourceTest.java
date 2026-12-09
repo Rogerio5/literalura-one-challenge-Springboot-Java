@@ -20,8 +20,8 @@ class StatusResourceTest {
     @Test void live() {
         given().when().get("/q/health/live").then().statusCode(200).body("status", equalTo("UP"));
     }
-    @Test void catalogNotYetExposed() {
-        given().when().get("/api/v1/livros").then().statusCode(404);
+    @Test void unknownRoute() {
+        given().when().get("/api/v1/unknown").then().statusCode(404);
     }
     @Test void unsupportedMethod() {
         given().when().post("/api/v1/status").then().statusCode(405);
