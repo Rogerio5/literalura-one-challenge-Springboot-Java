@@ -1,0 +1,16 @@
+# LiterAlura V3.2 — Audit 06A
+
+Baseline V3.1: deb9b7c717b49f604de4003cee1d530f08dfbe5b. Accepted V3.2 source: dcc3ba6830778d15189f7b417f860cf7ce288977. Comparison: 8 commits ahead, 0 behind; 42 changed files within application, tests, frontend, Postman and CI.
+
+## Verified acceptance
+
+- [Browser and Newman](https://github.com/Rogerio5/literalura-one-challenge-Springboot-Java/actions/runs/48308921570): 96 Java tests, 20 Newman requests / 30 assertions, HTTP_RBAC, BROWSER_REACT_SWAGGER, POSTMAN_JWT_ACCEPTANCE PASS; npm audit zero vulnerabilities; Maven cache restored.
+- [PostgreSQL and Kafka](https://github.com/Rogerio5/literalura-one-challenge-Springboot-Java/actions/runs/48308921472): JAVA_REGRESSION, POSTGRESQL_PERSISTENCE, KAFKA_BROKER_PAYLOAD, KAFKA_PUBLICADO_CONSUMIDO, KAFKA_JWT_RBAC, POSTGRESQL_CLEANUP, POSTGRESQL_KAFKA_CONSOLIDATED PASS.
+
+## Security review
+
+JWT HS256 with minimum 256-bit key, BCrypt cost 12, explicit roles, stateless sessions, issuer/audience/expiry validation, deny-all fallback. Runtime credentials supplied externally. Lab uses synthetic data and loopback. Swagger contract and monitoring restricted to ADMIN. Public static login assets and health are intentional. Browser token held in memory; logout does not revoke already issued JWT server-side. Production TLS, login throttling, key rotation, multi-user identity and durable event delivery/outbox are not certified by these tests.
+
+## Open gates
+
+Automated source scope and limited secret heuristics, runtime JAR and container vulnerability scans, dependency inventory and source hashes must complete. GitHub actions still use mutable version tags; pin verified upstream commits before final release. Scanner and database image tags are also mutable. No claim of complete secret history scanning, SBOM, production hardening or absence of vulnerabilities. Audit remains REVIEW_REQUIRED until results and findings are reviewed. No merge or deploy authorized.
