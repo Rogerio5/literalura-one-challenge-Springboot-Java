@@ -1,0 +1,9 @@
+**
+!target/
+!target/quarkus-app/
+!target/quarkus-app/**
+!frontend/
+!frontend/dist/
+!frontend/dist/**
+!docker/
+!docker/nginx.conf

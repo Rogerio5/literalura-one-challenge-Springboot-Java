@@ -1,0 +1,345 @@
+name: V4.0 Quarkus bootstrap
+on:
+  push:
+    branches: ['feat/v4.0-quarkus']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bootstrap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      V40_DB_URL: jdbc:postgresql://127.0.0.1:5543/literalura_v40_ci
+      V40_DB_USER: literalura_v40_ci
+      V40_KAFKA_BOOTSTRAP: 127.0.0.1:9092
+      V40_KAFKA_TOPIC: literalura.v40.livros.test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Preserve V3.2 baseline
+        id: baseline
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor c68d04dfea482918d89fd0ce9f647d3271c211c9 HEAD
+          python - <<'PY'
+          import subprocess
+          files=subprocess.check_output(['git','diff','--name-only','c68d04dfea482918d89fd0ce9f647d3271c211c9','HEAD'],text=True).splitlines()
+          assert files and all(x.startswith(('quarkus-service/','docs/v40/')) or x in ('.github/workflows/v40-quarkus-bootstrap.yml','README.md') for x in files), files
+          print('V32_BASELINE_PRESERVED=PASS')
+          PY
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: quarkus-service/pom.xml
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.15.0'
+      - name: Build independent React frontend
+        id: frontend
+        working-directory: quarkus-service/frontend
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm audit --audit-level=high
+      - name: Browser tooling
+        run: |
+          mkdir -p "$RUNNER_TEMP/v40-browser"
+          cd "$RUNNER_TEMP/v40-browser"
+          npm init -y
+          npm install --save-exact --ignore-scripts playwright@1.56.1 newman@6.2.3
+          npx playwright install --with-deps chromium
+      - name: Start isolated PostgreSQL
+        id: postgres
+        run: |
+          set -euo pipefail
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          echo "V40_DB_PASSWORD=$password" >> "$GITHUB_ENV"
+          POSTGRES_PASSWORD="$password" docker run --pull=always -d --name literalura-v40-ci-db -p 127.0.0.1:5543:5432 -e POSTGRES_PASSWORD -e POSTGRES_USER=literalura_v40_ci -e POSTGRES_DB=literalura_v40_ci postgres:16.16-alpine3.25@sha256:8b1bbf3ac5d470303d7527c747efb286ceda32b3eded14a0af0f5be860c1f8c6
+          # The entrypoint's temporary init server listens on Unix sockets only.
+          # Require authenticated TCP SQL against the final server.
+          ready=0
+          for i in $(seq 1 90); do
+            if docker exec literalura-v40-ci-db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" PGCONNECT_TIMEOUT=2 psql -h 127.0.0.1 -U literalura_v40_ci -d literalura_v40_ci -At -v ON_ERROR_STOP=1 -c "SELECT 1"' 2>/dev/null | grep -qx 1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != 1 ]]; then
+            echo "V40_POSTGRES_TCP_SQL_READY=FAIL"
+            exit 1
+          fi
+          echo V40_POSTGRES_TCP_SQL_READY=PASS
+          echo V40_POSTGRES_ISOLATED=PASS
+      - name: Start isolated Kafka
+        id: kafka
+        run: |
+          set -euo pipefail
+          docker run -d --name literalura-v40-ci-kafka -p 127.0.0.1:9092:9092 apache/kafka:4.3.2@sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7
+          for i in $(seq 1 60); do
+            if docker exec literalura-v40-ci-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          for topic in literalura.v40.livros.test literalura.v40.livros.runtime; do
+            docker exec literalura-v40-ci-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic "$topic" --partitions 1 --replication-factor 1
+          done
+          echo V40_KAFKA_ISOLATED=PASS
+      - name: Generate isolated security fixtures
+        run: |
+          set -euo pipefail
+          umask 077
+          keydir="$(mktemp -d "$RUNNER_TEMP/v40-jwt.XXXXXX")"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$keydir/private.pem" 2>/dev/null
+          openssl pkey -in "$keydir/private.pem" -pubout -out "$keydir/public.pem"
+          echo "V40_JWT_PRIVATE_KEY=$keydir/private.pem" >> "$GITHUB_ENV"
+          echo "V40_JWT_PUBLIC_KEY=$keydir/public.pem" >> "$GITHUB_ENV"
+          for role in ADMIN USER; do
+            pw="$(openssl rand -hex 24)"
+            echo "::add-mask::$pw"
+            hash="$(htpasswd -bnBC 12 "" "$pw" | cut -d: -f2 | tr -d '\n')"
+            echo "::add-mask::$hash"
+            echo "V40_${role}_USERNAME=lab-${role,,}" >> "$GITHUB_ENV"
+            echo "V40_${role}_PASSWORD=$pw" >> "$GITHUB_ENV"
+            echo "V40_${role}_PASSWORD_HASH=$hash" >> "$GITHUB_ENV"
+          done
+      - name: Compile and test Quarkus
+        id: java
+        run: |
+          set -euo pipefail
+          java -version
+          mvn -version
+          mvn -B --no-transfer-progress -f quarkus-service/pom.xml clean verify
+          python - <<'PY'
+          import glob, xml.etree.ElementTree as E
+          roots=[E.parse(p).getroot() for p in glob.glob('quarkus-service/target/surefire-reports/TEST-*.xml')]
+          assert {k:sum(int(r.get(k,0)) for r in roots) for k in ('tests','failures','errors','skipped')} == dict(tests=46,failures=0,errors=0,skipped=0)
+          print('QUARKUS_KAFKA_REGRESSION=PASS')
+          PY
+          test -s quarkus-service/target/jacoco-report/index.html
+          test -s quarkus-service/target/jacoco-report/jacoco.xml
+          python quarkus-service/scripts/consolidate-evidence.py coverage
+      - name: Packaged runtime acceptance
+        id: runtime
+        run: |
+          set -euo pipefail
+          export V40_KAFKA_TOPIC=literalura.v40.livros.runtime
+          java -jar quarkus-service/target/quarkus-app/quarkus-run.jar > "$RUNNER_TEMP/quarkus.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8083/q/health/ready > "$RUNNER_TEMP/ready.json"; then break; fi
+            if ! kill -0 "$pid" 2>/dev/null; then tail -50 "$RUNNER_TEMP/quarkus.log"; exit 1; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8083/q/health/ready | python -c 'import json,sys; assert json.load(sys.stdin)["status"]=="UP"'
+          curl -fsS http://127.0.0.1:8083/api/v1/status | python -c 'import json,sys; assert json.load(sys.stdin)==dict(service="literalura-quarkus",version="4.0.0-SNAPSHOT",phase="bootstrap")'
+          python - <<'PY'
+          import json, os, urllib.request, urllib.error, time, subprocess
+          base='http://127.0.0.1:8083'
+          def req(method,path,status,body=None,token=None):
+              r=urllib.request.Request(base+path,data=json.dumps(body).encode() if body is not None else None,headers={'Content-Type':'application/json',**({'Authorization':'Bearer '+token} if token else {})},method=method)
+              try:
+                  with urllib.request.urlopen(r,timeout=10) as x: code=x.status; data=x.read()
+              except urllib.error.HTTPError as x: code=x.code; data=x.read()
+              assert code==status,(path,code,status)
+              return json.loads(data) if data else None
+          admin=req('POST','/api/v1/auth/login',200,{'username':os.environ['V40_ADMIN_USERNAME'],'password':os.environ['V40_ADMIN_PASSWORD']})['accessToken']
+          user=req('POST','/api/v1/auth/login',200,{'username':os.environ['V40_USER_USERNAME'],'password':os.environ['V40_USER_PASSWORD']})['accessToken']
+          req('GET','/api/v1/autores',401)
+          req('GET','/api/v1/autores',200,token=user)
+          req('POST','/api/v1/autores',403,{'nome':'Bloqueado','anoNascimento':1980},user)
+          a=req('POST','/api/v1/autores',201,{'nome':'Autor runtime','anoNascimento':1980},admin)
+          l=req('POST','/api/v1/livros',201,{'titulo':'Livro runtime','anoPublicacao':2020,'autor':{'id':a['id']}},admin)
+          ap='/api/v1/autores/'+str(a['id']); lp='/api/v1/livros/'+str(l['id'])
+          assert req('GET',lp,200,token=user)['autor']['id']==a['id']
+          monitor='/api/v1/monitoramento/kafka'
+          req('GET',monitor,401);req('GET',monitor,403,token=user)
+          for _ in range(120):
+              entries=[x for x in req('GET',monitor,200,token=admin) if x['livroId']==l['id']]
+              states={x['status'] for x in entries}
+              if {'PUBLICADO','CONSUMIDO'} <= states: break
+              time.sleep(.25)
+          assert {'PUBLICADO','CONSUMIDO'} <= states and 'FALHA_ENVIO' not in states, states
+          assert all(x['topico']=='literalura.v40.livros.runtime' for x in entries)
+          raw=subprocess.run(['docker','exec','literalura-v40-ci-kafka','/opt/kafka/bin/kafka-console-consumer.sh','--bootstrap-server','localhost:9092','--topic','literalura.v40.livros.runtime','--from-beginning','--max-messages','1','--timeout-ms','15000'],capture_output=True,text=True,timeout=30,check=True)
+          assert json.loads(raw.stdout.strip())==dict(id=l['id'],titulo='Livro runtime',anoPublicacao=2020)
+          print('V40_KAFKA_REAL_DELIVERY=PASS')
+          print('V40_KAFKA_BROKER_PAYLOAD=PASS')
+          print('V40_KAFKA_RBAC=PASS')
+          req('PUT',lp,200,{'titulo':'Atualizado','anoPublicacao':2020,'autor':{'id':a['id']}},token=admin)
+          assert req('DELETE',ap,409,token=admin)['status']==409
+          req('DELETE',lp,204,token=admin); req('DELETE',ap,204,token=admin)
+          assert req('GET','/api/v1/livros',200,token=user)==[]
+          print('V40_PACKAGED_JWT_RBAC=PASS')
+          def docs(path,expected,token=None,accept='application/json'):
+              r=urllib.request.Request(base+path,headers={'Accept':accept,**({'Authorization':'Bearer '+token} if token else {})})
+              try:
+                  with urllib.request.urlopen(r,timeout=10) as x: code=x.status; data=x.read()
+              except urllib.error.HTTPError as x: code=x.code; data=x.read()
+              assert code==expected,(path,code,expected)
+              return data
+          for path in ['/q/openapi','/q/swagger-ui/','/q/swagger-ui/swagger-ui.css']:
+              docs(path,401); docs(path,403,user)
+          spec=json.loads(docs('/q/openapi',200,admin))
+          scheme=spec['components']['securitySchemes']['bearerAuth']
+          assert scheme['type']=='http' and scheme['scheme']=='bearer'
+          html=docs('/q/swagger-ui/',200,admin,'text/html')
+          assert all(marker in html for marker in [b'id="swagger-ui"',b'swagger-ui-bundle.js',b'SwaggerUIBundle('])
+          docs('/q/swagger-ui/swagger-ui-bundle.js',401)
+          docs('/q/swagger-ui/swagger-ui-bundle.js',403,user)
+          docs('/q/swagger-ui/swagger-ui-bundle.js',200,admin,'application/javascript')
+          docs('/q/swagger-ui/swagger-ui.css',200,admin,'text/css')
+          print('V40_PACKAGED_OPENAPI_ADMIN_ONLY=PASS')
+          PY
+          sha256sum quarkus-service/target/quarkus-app/quarkus-run.jar
+          echo QUARKUS_PACKAGED_RUNTIME=PASS
+          echo V40_BOOTSTRAP_ACCEPTANCE=PASS
+      - name: React browser and Postman acceptance
+        id: browser
+        run: |
+          set -euo pipefail
+          export V40_KAFKA_TOPIC=literalura.v40.livros.runtime
+          java -jar quarkus-service/target/quarkus-app/quarkus-run.jar > "$RUNNER_TEMP/v40-browser-backend.log" 2>&1 &
+          backend=$!
+          frontend=
+          trap 'if [[ -n "$frontend" ]]; then kill "$frontend" 2>/dev/null || true; wait "$frontend" 2>/dev/null || true; fi; kill "$backend" 2>/dev/null || true; wait "$backend" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8083/q/health/ready >/dev/null; then break; fi
+            if ! kill -0 "$backend" 2>/dev/null; then tail -40 "$RUNNER_TEMP/v40-browser-backend.log"; exit 1; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8083/q/health/ready >/dev/null
+          (cd quarkus-service/frontend && exec node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4174 --strictPort) > "$RUNNER_TEMP/v40-frontend.log" 2>&1 &
+          frontend=$!
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4174/ >/dev/null; then break; fi
+            sleep 1
+          done
+          kill -0 "$backend"
+          kill -0 "$frontend"
+          curl -fsS http://127.0.0.1:4174/q/health/ready | python -c 'import json,sys; assert json.load(sys.stdin)["status"]=="UP"'
+          echo V40_BROWSER_PROXY_READY=PASS
+          cp quarkus-service/frontend/browser-acceptance.mjs "$RUNNER_TEMP/v40-browser/"
+          cd "$RUNNER_TEMP/v40-browser"
+          node browser-acceptance.mjs
+          node --input-type=module <<'JS'
+          import newman from 'newman';
+          import assert from 'node:assert/strict';
+          const values=[{key:'isolatedLab',value:'true'},{key:'baseUrl',value:'http://127.0.0.1:4174'}];
+          for(const role of ['admin','user'])for(const key of ['Username','Password'])values.push({key:role+key,value:process.env['V40_'+role.toUpperCase()+'_'+key.toUpperCase()]});
+          await new Promise((resolve,reject)=>newman.run({collection:process.env.GITHUB_WORKSPACE+'/quarkus-service/postman/LiterAlura-V4.0.postman_collection.json',environment:{values},reporters:[],timeoutRequest:20000,ignoreRedirects:true},(err,summary)=>{
+            if(err)return reject(Error('NEWMAN_RUNTIME_FAILURE'));
+            try{assert.equal(summary.run.stats.requests.total,15);assert.equal(summary.run.stats.assertions.total,15);assert.equal(summary.run.failures.length,0);resolve();}
+            catch(e){for(const f of summary.run.failures)console.error('FAILED_ITEM='+String(f.source?.name||'unknown'));reject(e);}
+          }));
+          console.log('V40_POSTMAN_ACCEPTANCE=PASS');
+          JS
+      - name: Verify database migrations and cleanup
+        id: database
+        run: |
+          set -euo pipefail
+          sql() { docker exec literalura-v40-ci-db psql -U literalura_v40_ci -d literalura_v40_ci -At -v ON_ERROR_STOP=1 -c "$1"; }
+          test "$(sql "SELECT count(*) FROM flyway_schema_history WHERE version='1' AND success")" = 1
+          test "$(sql 'SELECT count(*) FROM autor')" = 0
+          test "$(sql 'SELECT count(*) FROM livro')" = 0
+          echo V40_FLYWAY_AND_PERSISTENCE=PASS
+      - name: Consolidate acceptance evidence
+        id: consolidated
+        if: always()
+        env:
+          GATE_BASELINE: ${{ steps.baseline.outcome }}
+          GATE_FRONTEND: ${{ steps.frontend.outcome }}
+          GATE_POSTGRES: ${{ steps.postgres.outcome }}
+          GATE_KAFKA: ${{ steps.kafka.outcome }}
+          GATE_JAVA: ${{ steps.java.outcome }}
+          GATE_RUNTIME: ${{ steps.runtime.outcome }}
+          GATE_BROWSER: ${{ steps.browser.outcome }}
+          GATE_DATABASE: ${{ steps.database.outcome }}
+        run: python quarkus-service/scripts/consolidate-evidence.py report
+      - name: Publish consolidated evidence
+        id: acceptance_artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: literalura-v40-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            quarkus-service/target/jacoco-report/
+            quarkus-service/target/acceptance-evidence/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove isolated database
+        if: always()
+        run: docker rm -f -v literalura-v40-ci-db || true
+      - name: Container build, scan and isolated acceptance
+        id: docker
+        run: bash quarkus-service/scripts/docker-acceptance.sh
+      - name: Publish Docker evidence
+        id: docker_artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: literalura-v40-docker-${{ github.run_id }}-${{ github.run_attempt }}
+          path: quarkus-service/target/docker-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Capture Java 21 for benchmark
+        run: echo "BENCH_JAVA21=$JAVA_HOME/bin/java" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Isolated Spring Boot versus Quarkus benchmark
+        id: benchmark
+        run: |
+          export BENCH_JAVA17="$JAVA_HOME/bin/java"
+          bash quarkus-service/scripts/benchmark.sh
+      - name: Publish benchmark evidence
+        id: benchmark_artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: literalura-v40-benchmark-${{ github.run_id }}-${{ github.run_attempt }}
+          path: quarkus-service/target/benchmark-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Final release evidence audit
+        if: always()
+        env:
+          AUDIT_BASELINE: ${{ steps.baseline.outcome }}
+          AUDIT_FRONTEND: ${{ steps.frontend.outcome }}
+          AUDIT_POSTGRES: ${{ steps.postgres.outcome }}
+          AUDIT_KAFKA: ${{ steps.kafka.outcome }}
+          AUDIT_JAVA: ${{ steps.java.outcome }}
+          AUDIT_RUNTIME: ${{ steps.runtime.outcome }}
+          AUDIT_BROWSER: ${{ steps.browser.outcome }}
+          AUDIT_DATABASE: ${{ steps.database.outcome }}
+          AUDIT_CONSOLIDATED: ${{ steps.consolidated.outcome }}
+          AUDIT_ACCEPTANCE_ARTIFACT: ${{ steps.acceptance_artifact.outcome }}
+          AUDIT_DOCKER: ${{ steps.docker.outcome }}
+          AUDIT_DOCKER_ARTIFACT: ${{ steps.docker_artifact.outcome }}
+          AUDIT_BENCHMARK: ${{ steps.benchmark.outcome }}
+          AUDIT_BENCHMARK_ARTIFACT: ${{ steps.benchmark_artifact.outcome }}
+        run: python quarkus-service/scripts/final-audit.py
+      - name: Publish final audit
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: literalura-v40-final-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: quarkus-service/target/final-audit/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove temporary signing keys
+        if: always()
+        run: |
+          if [[ -n "${V40_JWT_PRIVATE_KEY:-}" ]]; then
+            rm -f "$V40_JWT_PRIVATE_KEY" "$V40_JWT_PUBLIC_KEY"
+          fi
+      - name: Remove isolated Kafka
+        if: always()
+        run: docker rm -f -v literalura-v40-ci-kafka || true

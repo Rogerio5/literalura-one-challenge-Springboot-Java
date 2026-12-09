@@ -1,0 +1,9 @@
+# LiterAlura Quarkus V4.0
+
+Independent Maven project, Java 21, Quarkus 3.40.2 LTS. Run from repo root with Java 21 selected: `mvn -f quarkus-service/pom.xml clean verify`. Development: `mvn -f quarkus-service/pom.xml quarkus:dev`. Packaged: `java -jar quarkus-service/target/quarkus-app/quarkus-run.jar`. Loopback only, port 8083. GET /api/v1/status, /q/health/live, /q/health/ready. Stage 03 requires a dedicated PostgreSQL database. Set V40_DB_URL, V40_DB_USER and V40_DB_PASSWORD explicitly; never use the V3.2 database. CI uses literalura_v40_ci on port 5543 with synthetic credentials. Flyway owns schema migration and Hibernate validates it. Stage 04 exposes CRUD at /api/v1/autores and /api/v1/livros on loopback only. JWT/RBAC implemented in stage 05; CI generates separate RSA keys and BCrypt hashes. Configure V40_JWT_PRIVATE_KEY, V40_JWT_PUBLIC_KEY, V40_ADMIN_USERNAME, V40_USER_USERNAME, V40_ADMIN_PASSWORD_HASH and V40_USER_PASSWORD_HASH externally. Configure V40_KAFKA_BOOTSTRAP and V40_KAFKA_TOPIC explicitly; Kafka publishes after successful commit and exposes bounded in-memory monitoring to ADMIN at /api/v1/monitoramento/kafka; no transactional outbox or exactly-once guarantee. use synthetic lab data only and do not deploy. Legacy unversioned aliases are intentionally deferred. Production TLS, rate limiting and identity lifecycle remain future work. Root Spring Boot remains Java 17. See docs/v40/01-inventory.md.
+
+Persistence acceptance test expects database literalura_v40_ci; use a disposable database of that name for local testing. CI provisions and deletes its own container.
+
+## Homologação
+
+[Resultados e limites](../docs/v40/acceptance-summary.md). Frontend: `cd quarkus-service/frontend`, `npm ci`, `npm run dev`. Compose isolado: `compose.v40.yml`; siga [o procedimento CI](../docs/v40/10-docker-ci.md).
