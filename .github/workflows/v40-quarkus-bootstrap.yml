@@ -20,6 +20,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Preserve V3.2 baseline
+        id: baseline
         run: |
           set -euo pipefail
           git merge-base --is-ancestor c68d04dfea482918d89fd0ce9f647d3271c211c9 HEAD
@@ -39,6 +40,7 @@ jobs:
         with:
           node-version: '24.15.0'
       - name: Build independent React frontend
+        id: frontend
         working-directory: quarkus-service/frontend
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
@@ -52,6 +54,7 @@ jobs:
           npm install --save-exact --ignore-scripts playwright@1.56.1 newman@6.2.3
           npx playwright install --with-deps chromium
       - name: Start isolated PostgreSQL
+        id: postgres
         run: |
           set -euo pipefail
           password="$(openssl rand -hex 24)"
@@ -75,6 +78,7 @@ jobs:
           echo V40_POSTGRES_TCP_SQL_READY=PASS
           echo V40_POSTGRES_ISOLATED=PASS
       - name: Start isolated Kafka
+        id: kafka
         run: |
           set -euo pipefail
           docker run -d --name literalura-v40-ci-kafka -p 127.0.0.1:9092:9092 apache/kafka:4.3.2@sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7
@@ -105,6 +109,7 @@ jobs:
             echo "V40_${role}_PASSWORD_HASH=$hash" >> "$GITHUB_ENV"
           done
       - name: Compile and test Quarkus
+        id: java
         run: |
           set -euo pipefail
           java -version
@@ -116,7 +121,11 @@ jobs:
           assert {k:sum(int(r.get(k,0)) for r in roots) for k in ('tests','failures','errors','skipped')} == dict(tests=46,failures=0,errors=0,skipped=0)
           print('QUARKUS_KAFKA_REGRESSION=PASS')
           PY
+          test -s quarkus-service/target/jacoco-report/index.html
+          test -s quarkus-service/target/jacoco-report/jacoco.xml
+          python quarkus-service/scripts/consolidate-evidence.py coverage
       - name: Packaged runtime acceptance
+        id: runtime
         run: |
           set -euo pipefail
           export V40_KAFKA_TOPIC=literalura.v40.livros.runtime
@@ -192,6 +201,7 @@ jobs:
           echo QUARKUS_PACKAGED_RUNTIME=PASS
           echo V40_BOOTSTRAP_ACCEPTANCE=PASS
       - name: React browser and Postman acceptance
+        id: browser
         run: |
           set -euo pipefail
           export V40_KAFKA_TOPIC=literalura.v40.livros.runtime
@@ -227,6 +237,7 @@ jobs:
           console.log('V40_POSTMAN_ACCEPTANCE=PASS');
           JS
       - name: Verify database migrations and cleanup
+        id: database
         run: |
           set -euo pipefail
           sql() { docker exec literalura-v40-ci-db psql -U literalura_v40_ci -d literalura_v40_ci -At -v ON_ERROR_STOP=1 -c "$1"; }
@@ -234,6 +245,28 @@ jobs:
           test "$(sql 'SELECT count(*) FROM autor')" = 0
           test "$(sql 'SELECT count(*) FROM livro')" = 0
           echo V40_FLYWAY_AND_PERSISTENCE=PASS
+      - name: Consolidate acceptance evidence
+        if: always()
+        env:
+          GATE_BASELINE: ${{ steps.baseline.outcome }}
+          GATE_FRONTEND: ${{ steps.frontend.outcome }}
+          GATE_POSTGRES: ${{ steps.postgres.outcome }}
+          GATE_KAFKA: ${{ steps.kafka.outcome }}
+          GATE_JAVA: ${{ steps.java.outcome }}
+          GATE_RUNTIME: ${{ steps.runtime.outcome }}
+          GATE_BROWSER: ${{ steps.browser.outcome }}
+          GATE_DATABASE: ${{ steps.database.outcome }}
+        run: python quarkus-service/scripts/consolidate-evidence.py report
+      - name: Publish consolidated evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: literalura-v40-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            quarkus-service/target/jacoco-report/
+            quarkus-service/target/acceptance-evidence/
+          if-no-files-found: error
+          retention-days: 14
       - name: Remove isolated database
         if: always()
         run: docker rm -f -v literalura-v40-ci-db || true

@@ -1,0 +1,5 @@
+# Stage 09 — Consolidated tests and coverage
+Stage 08 accepted in run 48410988967, commit 570835219fc671b16bee5670726600e4e6198dd0. 46 JUnit tests, packaged runtime, real Kafka, Chromium Swagger and 15 Newman requests/15 assertions approved.
+09A inventory: CatalogContractTest 12, KafkaIntegrationTest 3, OpenApiAccessTest 7, PersistenceTest 6, SecurityContractTest 13, StatusResourceTest 5.
+09B–H preserve the complete existing regression and independent isolated runtime/browser acceptance. 09I uses BOM-managed quarkus-jacoco test dependency and requires nonempty HTML/XML plus measured line, branch, instruction, method and class counters. 09J generates allowlisted aggregate JSON/Markdown, SHA256 manifest, GitHub step summary and 14-day artifact. No raw Surefire XML, secrets, environment dumps or Newman responses are uploaded. Gate requires exact suite counts and successful runtime/browser/database steps. First run establishes measured coverage; no arbitrary percentage threshold. JVM coverage is distinct from E2E acceptance. CI and artifact publication pending. No merge/deploy.
+Reference: https://quarkus.io/guides/tests-with-coverage/
