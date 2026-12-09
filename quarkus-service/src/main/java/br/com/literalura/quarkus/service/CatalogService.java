@@ -16,6 +16,7 @@ public class CatalogService {
     @Inject AutorRepository autores;
     @Inject LivroRepository livros;
     @Inject EntityManager em;
+    @Inject jakarta.enterprise.event.Event<br.com.literalura.quarkus.kafka.LivroCriadoEvent> events;
     private Autor autor(long id) { Autor a=autores.findById(id); if(a==null) throw ApiFailure.missing("Autor"); return a; }
     private Autor lockedAutor(long id) { Autor a=autores.findById(id,LockModeType.PESSIMISTIC_WRITE); if(a==null) throw ApiFailure.missing("Autor"); return a; }
     private Livro livro(long id) { Livro l=livros.findById(id); if(l==null) throw ApiFailure.missing("Livro"); return l; }
@@ -28,7 +29,7 @@ public class CatalogService {
     public void deleteAutor(long id) { Autor a=lockedAutor(id);if(livros.existsByAutorId(id))throw ApiFailure.conflict();autores.delete(a);em.flush(); }
     public List<LivroOutput> livros() { return livros.list("select l from Livro l join fetch l.autor order by l.id").stream().map(LivroOutput::from).toList(); }
     public LivroOutput livroById(long id) { Livro l=livros.find("select l from Livro l join fetch l.autor where l.id=?1",id).firstResult();if(l==null)throw ApiFailure.missing("Livro");return LivroOutput.from(l); }
-    public LivroOutput createLivro(LivroInput i) { Livro l=new Livro();fill(l,i);livros.persistAndFlush(l);return LivroOutput.from(l); }
+    public LivroOutput createLivro(LivroInput i) { Livro l=new Livro();fill(l,i);livros.persistAndFlush(l);events.fire(new br.com.literalura.quarkus.kafka.LivroCriadoEvent(l.id,l.titulo,l.anoPublicacao));return LivroOutput.from(l); }
     public LivroOutput updateLivro(long id,LivroInput i) { Livro l=livro(id);fill(l,i);em.flush();return LivroOutput.from(l); }
     public void deleteLivro(long id) { livros.delete(livro(id));em.flush(); }
 }

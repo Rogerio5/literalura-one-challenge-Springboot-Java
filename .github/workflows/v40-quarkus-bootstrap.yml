@@ -12,6 +12,8 @@ jobs:
     env:
       V40_DB_URL: jdbc:postgresql://127.0.0.1:5543/literalura_v40_ci
       V40_DB_USER: literalura_v40_ci
+      V40_KAFKA_BOOTSTRAP: 127.0.0.1:9092
+      V40_KAFKA_TOPIC: literalura.v40.livros.test
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -46,6 +48,18 @@ jobs:
           done
           docker exec literalura-v40-ci-db pg_isready -U literalura_v40_ci -d literalura_v40_ci
           echo V40_POSTGRES_ISOLATED=PASS
+      - name: Start isolated Kafka
+        run: |
+          set -euo pipefail
+          docker run -d --name literalura-v40-ci-kafka -p 127.0.0.1:9092:9092 apache/kafka:4.3.2@sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7
+          for i in $(seq 1 60); do
+            if docker exec literalura-v40-ci-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          for topic in literalura.v40.livros.test literalura.v40.livros.runtime; do
+            docker exec literalura-v40-ci-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic "$topic" --partitions 1 --replication-factor 1
+          done
+          echo V40_KAFKA_ISOLATED=PASS
       - name: Generate isolated security fixtures
         run: |
           set -euo pipefail
@@ -73,12 +87,13 @@ jobs:
           python - <<'PY'
           import glob, xml.etree.ElementTree as E
           roots=[E.parse(p).getroot() for p in glob.glob('quarkus-service/target/surefire-reports/TEST-*.xml')]
-          assert {k:sum(int(r.get(k,0)) for r in roots) for k in ('tests','failures','errors','skipped')} == dict(tests=43,failures=0,errors=0,skipped=0)
-          print('QUARKUS_OPENAPI_SECURITY_TESTS=PASS')
+          assert {k:sum(int(r.get(k,0)) for r in roots) for k in ('tests','failures','errors','skipped')} == dict(tests=46,failures=0,errors=0,skipped=0)
+          print('QUARKUS_KAFKA_REGRESSION=PASS')
           PY
       - name: Packaged runtime acceptance
         run: |
           set -euo pipefail
+          export V40_KAFKA_TOPIC=literalura.v40.livros.runtime
           java -jar quarkus-service/target/quarkus-app/quarkus-run.jar > "$RUNNER_TEMP/quarkus.log" 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
@@ -90,7 +105,7 @@ jobs:
           curl -fsS http://127.0.0.1:8083/q/health/ready | python -c 'import json,sys; assert json.load(sys.stdin)["status"]=="UP"'
           curl -fsS http://127.0.0.1:8083/api/v1/status | python -c 'import json,sys; assert json.load(sys.stdin)==dict(service="literalura-quarkus",version="4.0.0-SNAPSHOT",phase="bootstrap")'
           python - <<'PY'
-          import json, os, urllib.request, urllib.error
+          import json, os, urllib.request, urllib.error, time, subprocess
           base='http://127.0.0.1:8083'
           def req(method,path,status,body=None,token=None):
               r=urllib.request.Request(base+path,data=json.dumps(body).encode() if body is not None else None,headers={'Content-Type':'application/json',**({'Authorization':'Bearer '+token} if token else {})},method=method)
@@ -108,6 +123,20 @@ jobs:
           l=req('POST','/api/v1/livros',201,{'titulo':'Livro runtime','anoPublicacao':2020,'autor':{'id':a['id']}},admin)
           ap='/api/v1/autores/'+str(a['id']); lp='/api/v1/livros/'+str(l['id'])
           assert req('GET',lp,200,token=user)['autor']['id']==a['id']
+          monitor='/api/v1/monitoramento/kafka'
+          req('GET',monitor,401);req('GET',monitor,403,token=user)
+          for _ in range(120):
+              entries=[x for x in req('GET',monitor,200,token=admin) if x['livroId']==l['id']]
+              states={x['status'] for x in entries}
+              if {'PUBLICADO','CONSUMIDO'} <= states: break
+              time.sleep(.25)
+          assert {'PUBLICADO','CONSUMIDO'} <= states and 'FALHA_ENVIO' not in states, states
+          assert all(x['topico']=='literalura.v40.livros.runtime' for x in entries)
+          raw=subprocess.run(['docker','exec','literalura-v40-ci-kafka','/opt/kafka/bin/kafka-console-consumer.sh','--bootstrap-server','localhost:9092','--topic','literalura.v40.livros.runtime','--from-beginning','--max-messages','1','--timeout-ms','15000'],capture_output=True,text=True,timeout=30,check=True)
+          assert json.loads(raw.stdout.strip())==dict(id=l['id'],titulo='Livro runtime',anoPublicacao=2020)
+          print('V40_KAFKA_REAL_DELIVERY=PASS')
+          print('V40_KAFKA_BROKER_PAYLOAD=PASS')
+          print('V40_KAFKA_RBAC=PASS')
           req('PUT',lp,200,{'titulo':'Atualizado','anoPublicacao':2020,'autor':{'id':a['id']}},token=admin)
           assert req('DELETE',ap,409,token=admin)['status']==409
           req('DELETE',lp,204,token=admin); req('DELETE',ap,204,token=admin)
@@ -153,3 +182,6 @@ jobs:
           if [[ -n "${V40_JWT_PRIVATE_KEY:-}" ]]; then
             rm -f "$V40_JWT_PRIVATE_KEY" "$V40_JWT_PUBLIC_KEY"
           fi
+      - name: Remove isolated Kafka
+        if: always()
+        run: docker rm -f -v literalura-v40-ci-kafka || true
