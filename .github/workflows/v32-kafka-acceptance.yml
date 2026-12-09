@@ -1,23 +1,37 @@
 name: V3.2 Kafka delivery acceptance
 on:
-  push:
-    branches: ['feat/v3.2-security-jwt-versioning']
-    paths: ['.github/workflows/v32-kafka-acceptance.yml','src/**','pom.xml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   kafka:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
+    concurrency:
+      group: literalura-v32-maven-${{ github.ref }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+          cache: maven
+          cache-dependency-path: pom.xml
       - name: Package application
-        run: mvn -B --no-transfer-progress -DskipTests package
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            log="$RUNNER_TEMP/maven-attempt-$attempt.log"
+            if mvn -B --no-transfer-progress -DskipTests package 2>&1 | tee "$log"; then
+              break
+            fi
+            if ! grep -Eq '(HTTP Status: 429|status code: 429|status 429|Too Many Requests)' "$log" || [[ "$attempt" == 3 ]]; then
+              exit 1
+            fi
+            echo "MAVEN_RATE_LIMIT_RETRY=$attempt"
+            sleep "$((60 * attempt))"
+          done
       - name: Real Kafka and authenticated REST acceptance
         shell: bash
         run: |
