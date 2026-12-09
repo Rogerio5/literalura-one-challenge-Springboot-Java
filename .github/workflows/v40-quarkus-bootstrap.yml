@@ -8,7 +8,10 @@ permissions:
 jobs:
   bootstrap:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env:
+      V40_DB_URL: jdbc:postgresql://127.0.0.1:5543/literalura_v40_ci
+      V40_DB_USER: literalura_v40_ci
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -30,6 +33,19 @@ jobs:
           java-version: '21'
           cache: maven
           cache-dependency-path: quarkus-service/pom.xml
+      - name: Start isolated PostgreSQL
+        run: |
+          set -euo pipefail
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          echo "V40_DB_PASSWORD=$password" >> "$GITHUB_ENV"
+          POSTGRES_PASSWORD="$password" docker run --pull=always -d --name literalura-v40-ci-db -p 127.0.0.1:5543:5432 -e POSTGRES_PASSWORD -e POSTGRES_USER=literalura_v40_ci -e POSTGRES_DB=literalura_v40_ci postgres:16.16-alpine3.25@sha256:8b1bbf3ac5d470303d7527c747efb286ceda32b3eded14a0af0f5be860c1f8c6
+          for i in $(seq 1 60); do
+            if docker exec literalura-v40-ci-db pg_isready -U literalura_v40_ci -d literalura_v40_ci; then break; fi
+            sleep 1
+          done
+          docker exec literalura-v40-ci-db pg_isready -U literalura_v40_ci -d literalura_v40_ci
+          echo V40_POSTGRES_ISOLATED=PASS
       - name: Compile and test Quarkus
         run: |
           set -euo pipefail
@@ -39,8 +55,8 @@ jobs:
           python - <<'PY'
           import glob, xml.etree.ElementTree as E
           roots=[E.parse(p).getroot() for p in glob.glob('quarkus-service/target/surefire-reports/TEST-*.xml')]
-          assert {k:sum(int(r.get(k,0)) for r in roots) for k in ('tests','failures','errors','skipped')} == dict(tests=5,failures=0,errors=0,skipped=0)
-          print('QUARKUS_BOOTSTRAP_TESTS=PASS')
+          assert {k:sum(int(r.get(k,0)) for r in roots) for k in ('tests','failures','errors','skipped')} == dict(tests=11,failures=0,errors=0,skipped=0)
+          print('QUARKUS_PERSISTENCE_TESTS=PASS')
           PY
       - name: Packaged runtime acceptance
         run: |
@@ -59,3 +75,14 @@ jobs:
           sha256sum quarkus-service/target/quarkus-app/quarkus-run.jar
           echo QUARKUS_PACKAGED_RUNTIME=PASS
           echo V40_BOOTSTRAP_ACCEPTANCE=PASS
+      - name: Verify database migrations and cleanup
+        run: |
+          set -euo pipefail
+          sql() { docker exec literalura-v40-ci-db psql -U literalura_v40_ci -d literalura_v40_ci -At -v ON_ERROR_STOP=1 -c "$1"; }
+          test "$(sql "SELECT count(*) FROM flyway_schema_history WHERE version='1' AND success")" = 1
+          test "$(sql 'SELECT count(*) FROM autor')" = 0
+          test "$(sql 'SELECT count(*) FROM livro')" = 0
+          echo V40_FLYWAY_AND_PERSISTENCE=PASS
+      - name: Remove isolated database
+        if: always()
+        run: docker rm -f -v literalura-v40-ci-db || true
