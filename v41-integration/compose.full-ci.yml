@@ -1,0 +1,64 @@
+name: literalura-v41-full-ci
+x-app: &app
+  network_mode: host
+  user: "10001:10001"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=128m"]
+  mem_limit: 768m
+  pids_limit: 256
+services:
+  postgres:
+    image: literalura-v41-postgres:ci
+    ports: ["127.0.0.1:5543:5432"]
+    environment:
+      POSTGRES_USER: literalura_v40_ci
+      POSTGRES_DB: literalura_v40_ci
+      POSTGRES_PASSWORD: ${V40_DB_PASSWORD:?required}
+    security_opt: [no-new-privileges:true]
+  kafka:
+    image: literalura-v41-kafka:ci
+    ports: ["127.0.0.1:9092:9092"]
+    security_opt: [no-new-privileges:true]
+  spring:
+    <<: *app
+    image: literalura-v41-spring:ci
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,security
+      SERVER_ADDRESS: 127.0.0.1
+      SERVER_PORT: 8082
+      SPRING_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:5543/literalura_v41_spring
+      SPRING_DATASOURCE_USERNAME: literalura_v40_ci
+      SPRING_DATASOURCE_PASSWORD: ${V40_DB_PASSWORD:?required}
+      SPRING_SQL_INIT_MODE: never
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: 127.0.0.1:9092
+      SPRING_KAFKA_LISTENER_AUTO_STARTUP: "true"
+      LITERALURA_KAFKA_ENABLED: "true"
+      LITERALURA_JWT_SECRET: ${LITERALURA_JWT_SECRET:?required}
+      LITERALURA_ADMIN_USERNAME: ${V40_ADMIN_USERNAME:?required}
+      LITERALURA_USER_USERNAME: ${V40_USER_USERNAME:?required}
+      LITERALURA_ADMIN_PASSWORD_HASH: ${V40_ADMIN_PASSWORD_HASH:?required}
+      LITERALURA_USER_PASSWORD_HASH: ${V40_USER_PASSWORD_HASH:?required}
+  quarkus:
+    <<: *app
+    image: literalura-v41-quarkus:ci
+    environment:
+      V40_DB_URL: jdbc:postgresql://127.0.0.1:5543/literalura_v40_ci
+      V40_DB_USER: literalura_v40_ci
+      V40_DB_PASSWORD: ${V40_DB_PASSWORD:?required}
+      V40_KAFKA_BOOTSTRAP: 127.0.0.1:9092
+      V40_KAFKA_TOPIC: literalura.v40.livros.runtime
+      V40_JWT_PRIVATE_KEY: /keys/private.pem
+      V40_JWT_PUBLIC_KEY: /keys/public.pem
+      V40_ADMIN_USERNAME: ${V40_ADMIN_USERNAME:?required}
+      V40_USER_USERNAME: ${V40_USER_USERNAME:?required}
+      V40_ADMIN_PASSWORD_HASH: ${V40_ADMIN_PASSWORD_HASH:?required}
+      V40_USER_PASSWORD_HASH: ${V40_USER_PASSWORD_HASH:?required}
+    volumes: ["${V41_RSA_KEYS:?required}:/keys:ro"]
+  gateway:
+    <<: *app
+    image: literalura-v41-gateway:ci
+    mem_limit: 128m
+    pids_limit: 64
+    volumes: ["${V41_GATEWAY_KEYS:?required}:/run/v41:ro"]
