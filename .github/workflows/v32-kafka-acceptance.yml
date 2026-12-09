@@ -1,0 +1,118 @@
+name: V3.2 Kafka delivery acceptance
+on:
+  push:
+    branches: ['feat/v3.2-security-jwt-versioning']
+    paths: ['.github/workflows/v32-kafka-acceptance.yml','src/**','pom.xml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kafka:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Package application
+        run: mvn -B --no-transfer-progress -DskipTests package
+      - name: Real Kafka and authenticated REST acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          lab="$(mktemp -d)"
+          backend=
+          cleanup() {
+            if [[ -n "$backend" ]]; then kill "$backend" 2>/dev/null || true; fi
+            docker rm -f literalura-ci-kafka >/dev/null 2>&1 || true
+            rm -rf "$lab"
+          }
+          trap cleanup EXIT
+          docker run -d --name literalura-ci-kafka -p 127.0.0.1:9092:9092 apache/kafka:3.9.1
+          for i in $(seq 1 60); do
+            if docker exec literalura-ci-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec literalura-ci-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic literalura.livros.criados --partitions 1 --replication-factor 1
+          jar="$GITHUB_WORKSPACE/target/literalura-0.0.1-SNAPSHOT.jar"
+          mkdir "$lab/lib"
+          unzip -j "$jar" 'BOOT-INF/lib/spring-security-crypto-*.jar' 'BOOT-INF/lib/spring-jcl-*.jar' -d "$lab/lib"
+          export LAB_ADMIN="$(openssl rand -hex 18)"
+          export LAB_USER="$(openssl rand -hex 18)"
+          export LITERALURA_JWT_SECRET="$(openssl rand -base64 48)"
+          cat > "$lab/Hash.java" <<'JAVA'
+          import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+          class Hash {
+            public static void main(String[] args) {
+              System.out.println(new BCryptPasswordEncoder(12).encode(System.getenv(args[0])));
+            }
+          }
+          JAVA
+          export LITERALURA_ADMIN_USERNAME=lab-admin LITERALURA_USER_USERNAME=lab-user
+          export LITERALURA_ADMIN_PASSWORD_HASH="$(java -cp "$lab/lib/*" "$lab/Hash.java" LAB_ADMIN)"
+          export LITERALURA_USER_PASSWORD_HASH="$(java -cp "$lab/lib/*" "$lab/Hash.java" LAB_USER)"
+          export SPRING_PROFILES_ACTIVE=docker,security SERVER_ADDRESS=127.0.0.1 SERVER_PORT=8082
+          export SPRING_DATASOURCE_URL=jdbc:h2:mem:literalura_kafka_ci SPRING_DATASOURCE_DRIVER_CLASS_NAME=org.h2.Driver SPRING_DATASOURCE_USERNAME=sa SPRING_DATASOURCE_PASSWORD=
+          export SPRING_JPA_DATABASE_PLATFORM=org.hibernate.dialect.H2Dialect SPRING_JPA_HIBERNATE_DDL_AUTO=create-drop SPRING_SQL_INIT_MODE=never
+          export SPRING_KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:9092 SPRING_KAFKA_LISTENER_AUTO_STARTUP=true LITERALURA_KAFKA_ENABLED=true
+          java -Xmx512m -jar "$jar" > "$lab/backend.log" 2>&1 &
+          backend=$!
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8082/actuator/health | grep -q '"status":"UP"'; then break; fi
+            if ! kill -0 "$backend" 2>/dev/null; then tail -40 "$lab/backend.log"; exit 1; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8082/actuator/health | grep -q '"status":"UP"'
+          python - <<'PY'
+          import os,json,time,uuid,urllib.request,urllib.error,subprocess
+          origin='http://127.0.0.1:8082'
+          def req(path,expected,token=None,method='GET',body=None):
+              h={'Accept':'application/json'}
+              if token: h['Authorization']='Bearer '+token
+              if body is not None: h['Content-Type']='application/json'
+              r=urllib.request.Request(origin+path,data=None if body is None else json.dumps(body).encode(),headers=h,method=method)
+              try:
+                  with urllib.request.urlopen(r,timeout=15) as response:
+                      status=response.status; data=response.read()
+              except urllib.error.HTTPError as e:
+                  status=e.code; data=e.read()
+              assert status==expected,(path,expected,status)
+              return json.loads(data) if data else None
+          admin=req('/api/v1/auth/login',200,method='POST',body={'username':'lab-admin','password':os.environ['LAB_ADMIN']})['accessToken']
+          user=req('/api/v1/auth/login',200,method='POST',body={'username':'lab-user','password':os.environ['LAB_USER']})['accessToken']
+          monitor='/monitoramento/kafka'
+          req(monitor,401)
+          req(monitor,403,user)
+          baseline=req(monitor,200,admin)
+          assert isinstance(baseline,list) and not baseline
+          author=req('/api/v1/autores',201,admin,'POST',{'nome':'Kafka CI Author','anoNascimento':1980})
+          title='Kafka CI '+uuid.uuid4().hex
+          payload={'titulo':title,'anoPublicacao':2020,'autor':{'id':author['id']}}
+          req('/api/v1/livros',403,user,'POST',payload)
+          assert req(monitor,200,admin)==baseline
+          book=req('/api/v1/livros',201,admin,'POST',payload)
+          assert req('/api/v1/livros/'+str(book['id']),200,user)['titulo']==title
+          deadline=time.monotonic()+90
+          while time.monotonic()<deadline:
+              events=req(monitor,200,admin)
+              matched=[e for e in events if e.get('livroId')==book['id']]
+              states={e.get('status') for e in matched}
+              assert 'FALHA_ENVIO' not in states
+              if {'PUBLICADO','CONSUMIDO'} <= states:
+                  assert all(e.get('topico')=='literalura.livros.criados' for e in matched)
+                  break
+              time.sleep(2)
+          else:
+              raise AssertionError('Kafka publication/consumption not confirmed')
+          out=subprocess.run(['docker','exec','literalura-ci-kafka','/opt/kafka/bin/kafka-console-consumer.sh','--bootstrap-server','localhost:9092','--topic','literalura.livros.criados','--from-beginning','--max-messages','1','--timeout-ms','15000'],capture_output=True,text=True,timeout=30,check=True)
+          event=json.loads(out.stdout.strip())
+          assert event=={'id':book['id'],'titulo':title,'anoPublicacao':2020}
+          print('KAFKA_BROKER_PAYLOAD=PASS')
+          print('KAFKA_PUBLICADO_CONSUMIDO=PASS')
+          print('KAFKA_JWT_RBAC=PASS')
+          req('/api/v1/livros/'+str(book['id']),204,admin,'DELETE')
+          req('/api/v1/autores/'+str(author['id']),204,admin,'DELETE')
+          print('KAFKA_REAL_DELIVERY_ACCEPTANCE=PASS')
+          PY
