@@ -1,0 +1,25 @@
+name: literalura-v41-ci
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: literalura-v41-gateway:ci
+    network_mode: host
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 128m
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=16m"]
+    volumes:
+      - type: bind
+        source: ${V41_GATEWAY_KEYS:?required}
+        target: /run/v41
+        read_only: true
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:8091/',timeout=2).status==200"]
+      interval: 2s
+      timeout: 3s
+      retries: 20

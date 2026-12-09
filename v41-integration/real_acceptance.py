@@ -96,6 +96,8 @@ def main():
     received=subprocess.run(broker+[cli+"kafka-console-consumer.sh","--bootstrap-server","localhost:9092","--topic",topic,"--from-beginning","--max-messages","2","--timeout-ms","20000"],capture_output=True,text=True,check=True,timeout=40)
     assert [json.loads(x) for x in received.stdout.splitlines()]==expected
     print("V41_KAFKA_NORMALIZED_BROKER=PASS")
+    from container_acceptance import run as container_run
+    container_run(tokens,created)
     print("V41_REAL_ACCEPTANCE=PASS")
 
 if __name__=="__main__":

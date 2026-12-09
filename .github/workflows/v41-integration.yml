@@ -103,6 +103,15 @@ jobs:
           V40_KAFKA_BOOTSTRAP: 127.0.0.1:9092
           V40_KAFKA_TOPIC: literalura.v40.livros.runtime
         run: bash v41-integration/real-acceptance.sh
+      - name: Audit scoped V4.1 evidence
+        run: python3 v41-integration/audit.py
+      - name: Publish V4.1 evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v41-consolidation-evidence
+          path: ${{ runner.temp }}/v41-evidence/
+          retention-days: 14
+          if-no-files-found: error
       - name: Cleanup isolated dependencies
         if: always()
         run: |

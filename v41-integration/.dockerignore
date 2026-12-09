@@ -1,0 +1,6 @@
+*
+!adapter.py
+!gateway.py
+!container_gateway.py
+!web/
+!web/**
