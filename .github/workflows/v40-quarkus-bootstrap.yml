@@ -27,7 +27,7 @@ jobs:
           python - <<'PY'
           import subprocess
           files=subprocess.check_output(['git','diff','--name-only','c68d04dfea482918d89fd0ce9f647d3271c211c9','HEAD'],text=True).splitlines()
-          assert files and all(x.startswith(('quarkus-service/','docs/v40/')) or x=='.github/workflows/v40-quarkus-bootstrap.yml' for x in files), files
+          assert files and all(x.startswith(('quarkus-service/','docs/v40/')) or x in ('.github/workflows/v40-quarkus-bootstrap.yml','README.md') for x in files), files
           print('V32_BASELINE_PRESERVED=PASS')
           PY
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3

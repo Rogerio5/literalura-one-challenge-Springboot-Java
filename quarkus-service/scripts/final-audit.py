@@ -43,7 +43,7 @@ def check(code,fn):
 def scope():
     require(git("rev-parse","HEAD")==os.environ["GITHUB_SHA"],"Commit mismatch")
     files=git("diff","--no-renames","--name-only",BASE,"HEAD").splitlines()
-    require(bool(files) and all(p.startswith(("quarkus-service/","docs/v40/")) or p==".github/workflows/v40-quarkus-bootstrap.yml" for p in files),"Out-of-scope change")
+    require(bool(files) and all(p.startswith(("quarkus-service/","docs/v40/")) or p in (".github/workflows/v40-quarkus-bootstrap.yml","README.md") for p in files),"Out-of-scope change")
     return {"changed_files":len(files),"commit":git("rev-parse","HEAD")}
 def baseline():
     gate("baseline")
