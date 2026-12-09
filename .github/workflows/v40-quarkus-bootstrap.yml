@@ -46,6 +46,24 @@ jobs:
           done
           docker exec literalura-v40-ci-db pg_isready -U literalura_v40_ci -d literalura_v40_ci
           echo V40_POSTGRES_ISOLATED=PASS
+      - name: Generate isolated security fixtures
+        run: |
+          set -euo pipefail
+          umask 077
+          keydir="$(mktemp -d "$RUNNER_TEMP/v40-jwt.XXXXXX")"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$keydir/private.pem" 2>/dev/null
+          openssl pkey -in "$keydir/private.pem" -pubout -out "$keydir/public.pem"
+          echo "V40_JWT_PRIVATE_KEY=$keydir/private.pem" >> "$GITHUB_ENV"
+          echo "V40_JWT_PUBLIC_KEY=$keydir/public.pem" >> "$GITHUB_ENV"
+          for role in ADMIN USER; do
+            pw="$(openssl rand -hex 24)"
+            echo "::add-mask::$pw"
+            hash="$(htpasswd -bnBC 12 "" "$pw" | cut -d: -f2 | tr -d '\n')"
+            echo "::add-mask::$hash"
+            echo "V40_${role}_USERNAME=lab-${role,,}" >> "$GITHUB_ENV"
+            echo "V40_${role}_PASSWORD=$pw" >> "$GITHUB_ENV"
+            echo "V40_${role}_PASSWORD_HASH=$hash" >> "$GITHUB_ENV"
+          done
       - name: Compile and test Quarkus
         run: |
           set -euo pipefail
@@ -55,8 +73,8 @@ jobs:
           python - <<'PY'
           import glob, xml.etree.ElementTree as E
           roots=[E.parse(p).getroot() for p in glob.glob('quarkus-service/target/surefire-reports/TEST-*.xml')]
-          assert {k:sum(int(r.get(k,0)) for r in roots) for k in ('tests','failures','errors','skipped')} == dict(tests=23,failures=0,errors=0,skipped=0)
-          print('QUARKUS_CATALOG_CONTRACT_TESTS=PASS')
+          assert {k:sum(int(r.get(k,0)) for r in roots) for k in ('tests','failures','errors','skipped')} == dict(tests=36,failures=0,errors=0,skipped=0)
+          print('QUARKUS_SECURITY_TESTS=PASS')
           PY
       - name: Packaged runtime acceptance
         run: |
@@ -72,24 +90,29 @@ jobs:
           curl -fsS http://127.0.0.1:8083/q/health/ready | python -c 'import json,sys; assert json.load(sys.stdin)["status"]=="UP"'
           curl -fsS http://127.0.0.1:8083/api/v1/status | python -c 'import json,sys; assert json.load(sys.stdin)==dict(service="literalura-quarkus",version="4.0.0-SNAPSHOT",phase="bootstrap")'
           python - <<'PY'
-          import json, urllib.request, urllib.error
+          import json, os, urllib.request, urllib.error
           base='http://127.0.0.1:8083'
-          def req(method,path,status,body=None):
-              r=urllib.request.Request(base+path,data=json.dumps(body).encode() if body is not None else None,headers={'Content-Type':'application/json'},method=method)
+          def req(method,path,status,body=None,token=None):
+              r=urllib.request.Request(base+path,data=json.dumps(body).encode() if body is not None else None,headers={'Content-Type':'application/json',**({'Authorization':'Bearer '+token} if token else {})},method=method)
               try:
                   with urllib.request.urlopen(r,timeout=10) as x: code=x.status; data=x.read()
               except urllib.error.HTTPError as x: code=x.code; data=x.read()
               assert code==status,(path,code,status)
               return json.loads(data) if data else None
-          a=req('POST','/api/v1/autores',201,{'nome':'Autor runtime','anoNascimento':1980})
-          l=req('POST','/api/v1/livros',201,{'titulo':'Livro runtime','anoPublicacao':2020,'autor':{'id':a['id']}})
+          admin=req('POST','/api/v1/auth/login',200,{'username':os.environ['V40_ADMIN_USERNAME'],'password':os.environ['V40_ADMIN_PASSWORD']})['accessToken']
+          user=req('POST','/api/v1/auth/login',200,{'username':os.environ['V40_USER_USERNAME'],'password':os.environ['V40_USER_PASSWORD']})['accessToken']
+          req('GET','/api/v1/autores',401)
+          req('GET','/api/v1/autores',200,token=user)
+          req('POST','/api/v1/autores',403,{'nome':'Bloqueado','anoNascimento':1980},user)
+          a=req('POST','/api/v1/autores',201,{'nome':'Autor runtime','anoNascimento':1980},admin)
+          l=req('POST','/api/v1/livros',201,{'titulo':'Livro runtime','anoPublicacao':2020,'autor':{'id':a['id']}},admin)
           ap='/api/v1/autores/'+str(a['id']); lp='/api/v1/livros/'+str(l['id'])
-          assert req('GET',lp,200)['autor']['id']==a['id']
+          assert req('GET',lp,200,token=user)['autor']['id']==a['id']
           req('PUT',lp,200,{'titulo':'Atualizado','anoPublicacao':2020,'autor':{'id':a['id']}})
-          assert req('DELETE',ap,409)['status']==409
-          req('DELETE',lp,204); req('DELETE',ap,204)
-          assert req('GET','/api/v1/livros',200)==[]
-          print('V40_PACKAGED_CATALOG_CONTRACT=PASS')
+          assert req('DELETE',ap,409,token=admin)['status']==409
+          req('DELETE',lp,204,token=admin); req('DELETE',ap,204,token=admin)
+          assert req('GET','/api/v1/livros',200,token=user)==[]
+          print('V40_PACKAGED_JWT_RBAC=PASS')
           PY
           sha256sum quarkus-service/target/quarkus-app/quarkus-run.jar
           echo QUARKUS_PACKAGED_RUNTIME=PASS
@@ -105,3 +128,9 @@ jobs:
       - name: Remove isolated database
         if: always()
         run: docker rm -f -v literalura-v40-ci-db || true
+      - name: Remove temporary signing keys
+        if: always()
+        run: |
+          if [[ -n "${V40_JWT_PRIVATE_KEY:-}" ]]; then
+            rm -f "$V40_JWT_PRIVATE_KEY" "$V40_JWT_PUBLIC_KEY"
+          fi

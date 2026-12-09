@@ -13,6 +13,8 @@ public final class CatalogErrors {
     public record ErrorResponse(LocalDateTime timestamp,int status,String error,String message,String path,Map<String,String> fieldErrors) {}
     static Response response(UriInfo uri,int status,String error,String message,Map<String,String> fields,Response original) {
         Response.ResponseBuilder b=original==null?Response.status(status):Response.fromResponse(original);
+        if(status==401||status==403) b.header("Cache-Control","no-store");
+        if(status==401) b.header("WWW-Authenticate","Bearer");
         return b.type(MediaType.APPLICATION_JSON_TYPE).entity(new ErrorResponse(LocalDateTime.now(),status,error,message,uri.getRequestUri().getRawPath(),fields)).build();
     }
     @Provider public static class Business implements ExceptionMapper<ApiFailure> {

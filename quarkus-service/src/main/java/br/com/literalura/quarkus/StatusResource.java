@@ -9,6 +9,7 @@ import jakarta.ws.rs.core.MediaType;
 @Produces(MediaType.APPLICATION_JSON)
 public class StatusResource {
     public record Status(String service, String version, String phase) {}
+    @jakarta.annotation.security.PermitAll
     @GET
     public Status status() {
         return new Status("literalura-quarkus", "4.0.0-SNAPSHOT", "bootstrap");
