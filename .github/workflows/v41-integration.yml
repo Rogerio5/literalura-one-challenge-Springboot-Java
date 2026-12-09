@@ -8,11 +8,12 @@ permissions:
 jobs:
   foundation:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Preserve approved baseline
         run: |
           git merge-base --is-ancestor 4365c9be547c2925c42f76aa8ddcb6c039e9e536 HEAD
@@ -26,3 +27,84 @@ jobs:
           python3 -m json.tool v41-integration/contracts/event-v1.schema.json >/dev/null
           python3 -m unittest discover -s v41-integration -p 'test_*.py' -v
           echo V41_FOUNDATION=PASS
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build Spring baseline
+        run: |
+          echo "V41_JAVA17=$(command -v java)" >> "$GITHUB_ENV"
+          mvn -B --no-transfer-progress -DskipTests package
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build Quarkus baseline
+        run: mvn -B --no-transfer-progress -f quarkus-service/pom.xml -DskipTests package
+      - name: Start isolated PostgreSQL
+        id: postgres
+        run: |
+          set -euo pipefail
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          echo "V40_DB_PASSWORD=$password" >> "$GITHUB_ENV"
+          POSTGRES_PASSWORD="$password" docker run --pull=always -d --name literalura-v40-ci-db -p 127.0.0.1:5543:5432 -e POSTGRES_PASSWORD -e POSTGRES_USER=literalura_v40_ci -e POSTGRES_DB=literalura_v40_ci postgres:16.16-alpine3.25@sha256:8b1bbf3ac5d470303d7527c747efb286ceda32b3eded14a0af0f5be860c1f8c6
+          # The entrypoint's temporary init server listens on Unix sockets only.
+          # Require authenticated TCP SQL against the final server.
+          ready=0
+          for i in $(seq 1 90); do
+            if docker exec literalura-v40-ci-db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" PGCONNECT_TIMEOUT=2 psql -h 127.0.0.1 -U literalura_v40_ci -d literalura_v40_ci -At -v ON_ERROR_STOP=1 -c "SELECT 1"' 2>/dev/null | grep -qx 1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != 1 ]]; then
+            echo "V40_POSTGRES_TCP_SQL_READY=FAIL"
+            exit 1
+          fi
+          echo V40_POSTGRES_TCP_SQL_READY=PASS
+          echo V40_POSTGRES_ISOLATED=PASS
+      - name: Start isolated Kafka
+        id: kafka
+        run: |
+          set -euo pipefail
+          docker run -d --name literalura-v40-ci-kafka -p 127.0.0.1:9092:9092 apache/kafka:4.3.2@sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7
+          for i in $(seq 1 60); do
+            if docker exec literalura-v40-ci-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          for topic in literalura.v40.livros.test literalura.v40.livros.runtime; do
+            docker exec literalura-v40-ci-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic "$topic" --partitions 1 --replication-factor 1
+          done
+          echo V40_KAFKA_ISOLATED=PASS
+      - name: Generate isolated security fixtures
+        run: |
+          set -euo pipefail
+          umask 077
+          keydir="$(mktemp -d "$RUNNER_TEMP/v40-jwt.XXXXXX")"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$keydir/private.pem" 2>/dev/null
+          openssl pkey -in "$keydir/private.pem" -pubout -out "$keydir/public.pem"
+          echo "V40_JWT_PRIVATE_KEY=$keydir/private.pem" >> "$GITHUB_ENV"
+          echo "V40_JWT_PUBLIC_KEY=$keydir/public.pem" >> "$GITHUB_ENV"
+          for role in ADMIN USER; do
+            pw="$(openssl rand -hex 24)"
+            echo "::add-mask::$pw"
+            hash="$(htpasswd -bnBC 12 "" "$pw" | cut -d: -f2 | tr -d '\n')"
+            echo "::add-mask::$hash"
+            echo "V40_${role}_USERNAME=lab-${role,,}" >> "$GITHUB_ENV"
+            echo "V40_${role}_PASSWORD=$pw" >> "$GITHUB_ENV"
+            echo "V40_${role}_PASSWORD_HASH=$hash" >> "$GITHUB_ENV"
+          done
+      - name: Run real integrated acceptance
+        env:
+          V40_DB_URL: jdbc:postgresql://127.0.0.1:5543/literalura_v40_ci
+          V40_DB_USER: literalura_v40_ci
+          V40_KAFKA_BOOTSTRAP: 127.0.0.1:9092
+          V40_KAFKA_TOPIC: literalura.v40.livros.runtime
+        run: bash v41-integration/real-acceptance.sh
+      - name: Cleanup isolated dependencies
+        if: always()
+        run: |
+          docker rm -f -v literalura-v40-ci-db literalura-v40-ci-kafka >/dev/null 2>&1 || true
+          if [[ -n "${V40_JWT_PRIVATE_KEY:-}" ]]; then rm -f -- "$V40_JWT_PRIVATE_KEY" "$V40_JWT_PUBLIC_KEY"; fi
