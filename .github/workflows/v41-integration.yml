@@ -1,0 +1,28 @@
+name: V4.1 integration foundation
+on:
+  push:
+    branches: [feat/v4.1-spring-quarkus]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Preserve approved baseline
+        run: |
+          git merge-base --is-ancestor 4365c9be547c2925c42f76aa8ddcb6c039e9e536 HEAD
+          python3 - <<'PY'
+          import subprocess
+          files=subprocess.check_output(['git','diff','--no-renames','--name-only','4365c9be547c2925c42f76aa8ddcb6c039e9e536','HEAD'],text=True).splitlines()
+          assert files and all(p.startswith(('docs/v41/','v41-integration/')) or p=='.github/workflows/v41-integration.yml' for p in files),files
+          PY
+      - name: Validate integration contracts and test
+        run: |
+          python3 -m json.tool v41-integration/contracts/event-v1.schema.json >/dev/null
+          python3 -m unittest discover -s v41-integration -p 'test_*.py' -v
+          echo V41_FOUNDATION=PASS
