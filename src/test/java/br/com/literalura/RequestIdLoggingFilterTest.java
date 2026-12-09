@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@org.springframework.context.annotation.Import(br.com.literalura.security.LegacyRegressionSecurity.class)
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")

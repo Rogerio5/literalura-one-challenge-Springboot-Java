@@ -27,7 +27,7 @@ import java.util.Optional;
 
 @Tag(name = "Livros", description = "Operacoes de gerenciamento de livros")
 @RestController
-@RequestMapping("/livros")
+@RequestMapping({"/livros", "/api/v1/livros"})
 public class LivroController {
 
     @Autowired

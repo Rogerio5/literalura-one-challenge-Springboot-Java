@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+@org.springframework.context.annotation.Import(br.com.literalura.security.LegacyRegressionSecurity.class)
 @SpringBootTest(properties = {
     "spring.datasource.url=jdbc:h2:mem:literalura_autor_crud",
     "spring.datasource.driver-class-name=org.h2.Driver",
