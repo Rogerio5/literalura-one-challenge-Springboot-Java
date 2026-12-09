@@ -131,7 +131,7 @@ jobs:
           export V40_KAFKA_TOPIC=literalura.v40.livros.runtime
           java -jar quarkus-service/target/quarkus-app/quarkus-run.jar > "$RUNNER_TEMP/quarkus.log" 2>&1 &
           pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8083/q/health/ready > "$RUNNER_TEMP/ready.json"; then break; fi
             if ! kill -0 "$pid" 2>/dev/null; then tail -50 "$RUNNER_TEMP/quarkus.log"; exit 1; fi
@@ -208,7 +208,7 @@ jobs:
           java -jar quarkus-service/target/quarkus-app/quarkus-run.jar > "$RUNNER_TEMP/v40-browser-backend.log" 2>&1 &
           backend=$!
           frontend=
-          trap 'if [[ -n "$frontend" ]]; then kill "$frontend" 2>/dev/null || true; fi; kill "$backend" 2>/dev/null || true' EXIT
+          trap 'if [[ -n "$frontend" ]]; then kill "$frontend" 2>/dev/null || true; wait "$frontend" 2>/dev/null || true; fi; kill "$backend" 2>/dev/null || true; wait "$backend" 2>/dev/null || true' EXIT
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8083/q/health/ready >/dev/null; then break; fi
             if ! kill -0 "$backend" 2>/dev/null; then tail -40 "$RUNNER_TEMP/v40-browser-backend.log"; exit 1; fi
@@ -221,6 +221,10 @@ jobs:
             if curl -fsS http://127.0.0.1:4174/ >/dev/null; then break; fi
             sleep 1
           done
+          kill -0 "$backend"
+          kill -0 "$frontend"
+          curl -fsS http://127.0.0.1:4174/q/health/ready | python -c 'import json,sys; assert json.load(sys.stdin)["status"]=="UP"'
+          echo V40_BROWSER_PROXY_READY=PASS
           cp quarkus-service/frontend/browser-acceptance.mjs "$RUNNER_TEMP/v40-browser/"
           cd "$RUNNER_TEMP/v40-browser"
           node browser-acceptance.mjs

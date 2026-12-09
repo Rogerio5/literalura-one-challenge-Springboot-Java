@@ -7,7 +7,16 @@ try{
  await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin);
- async function login(role){await page.locator('#user').fill(process.env['V40_'+role+'_USERNAME']);await page.locator('#pass').fill(process.env['V40_'+role+'_PASSWORD']);await page.getByRole('button',{name:'Entrar',exact:true}).click();await page.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();}
+ async function login(role){
+  await page.locator('#user').fill(process.env['V40_'+role+'_USERNAME']);
+  await page.locator('#pass').fill(process.env['V40_'+role+'_PASSWORD']);
+  const response=page.waitForResponse(r=>r.url()===origin+'/api/v1/auth/login'&&r.request().method()==='POST');
+  await page.getByRole('button',{name:'Entrar',exact:true}).click();
+  const result=await response;
+  console.log('V40_BROWSER_LOGIN_'+role+'_HTTP='+result.status());
+  assert.equal(result.status(),200,'Browser login HTTP status');
+  await page.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();
+ }
  await login('ADMIN');
  await page.getByText('Online',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Autores',exact:true}).click();
