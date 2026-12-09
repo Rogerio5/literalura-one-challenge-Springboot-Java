@@ -250,6 +250,7 @@ jobs:
           test "$(sql 'SELECT count(*) FROM livro')" = 0
           echo V40_FLYWAY_AND_PERSISTENCE=PASS
       - name: Consolidate acceptance evidence
+        id: consolidated
         if: always()
         env:
           GATE_BASELINE: ${{ steps.baseline.outcome }}
@@ -262,6 +263,7 @@ jobs:
           GATE_DATABASE: ${{ steps.database.outcome }}
         run: python quarkus-service/scripts/consolidate-evidence.py report
       - name: Publish consolidated evidence
+        id: acceptance_artifact
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -275,8 +277,10 @@ jobs:
         if: always()
         run: docker rm -f -v literalura-v40-ci-db || true
       - name: Container build, scan and isolated acceptance
+        id: docker
         run: bash quarkus-service/scripts/docker-acceptance.sh
       - name: Publish Docker evidence
+        id: docker_artifact
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -291,16 +295,44 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Isolated Spring Boot versus Quarkus benchmark
+        id: benchmark
         run: |
           export BENCH_JAVA17="$JAVA_HOME/bin/java"
           bash quarkus-service/scripts/benchmark.sh
       - name: Publish benchmark evidence
+        id: benchmark_artifact
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: literalura-v40-benchmark-${{ github.run_id }}-${{ github.run_attempt }}
           path: quarkus-service/target/benchmark-evidence/
           if-no-files-found: warn
+          retention-days: 14
+      - name: Final release evidence audit
+        if: always()
+        env:
+          AUDIT_BASELINE: ${{ steps.baseline.outcome }}
+          AUDIT_FRONTEND: ${{ steps.frontend.outcome }}
+          AUDIT_POSTGRES: ${{ steps.postgres.outcome }}
+          AUDIT_KAFKA: ${{ steps.kafka.outcome }}
+          AUDIT_JAVA: ${{ steps.java.outcome }}
+          AUDIT_RUNTIME: ${{ steps.runtime.outcome }}
+          AUDIT_BROWSER: ${{ steps.browser.outcome }}
+          AUDIT_DATABASE: ${{ steps.database.outcome }}
+          AUDIT_CONSOLIDATED: ${{ steps.consolidated.outcome }}
+          AUDIT_ACCEPTANCE_ARTIFACT: ${{ steps.acceptance_artifact.outcome }}
+          AUDIT_DOCKER: ${{ steps.docker.outcome }}
+          AUDIT_DOCKER_ARTIFACT: ${{ steps.docker_artifact.outcome }}
+          AUDIT_BENCHMARK: ${{ steps.benchmark.outcome }}
+          AUDIT_BENCHMARK_ARTIFACT: ${{ steps.benchmark_artifact.outcome }}
+        run: python quarkus-service/scripts/final-audit.py
+      - name: Publish final audit
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: literalura-v40-final-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: quarkus-service/target/final-audit/
+          if-no-files-found: error
           retention-days: 14
       - name: Remove temporary signing keys
         if: always()
