@@ -44,7 +44,7 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/browser"
           cd "${RUNNER_TEMP}/browser"
           npm init -y
-          npm install --save-exact --ignore-scripts playwright@1.56.1
+          npm install --save-exact --ignore-scripts playwright@1.56.1 newman@6.2.3
           npx playwright install --with-deps chromium
       - name: Isolated runtime and browser checks
         shell: bash
@@ -168,3 +168,25 @@ jobs:
           } finally { await browser.close(); }
           JS
           node acceptance.mjs
+          node --input-type=module <<'JS'
+          import newman from 'newman';
+          import assert from 'node:assert/strict';
+          const environment = { values: [
+            {key:'isolatedLab',value:'true'},
+            {key:'adminUsername',value:'lab-admin'},
+            {key:'userUsername',value:'lab-user'},
+            {key:'adminPassword',value:process.env.LAB_ADMIN},
+            {key:'userPassword',value:process.env.LAB_USER}
+          ] };
+          await new Promise((resolve,reject)=>newman.run({
+            collection:process.env.GITHUB_WORKSPACE+'/postman/LiterAlura-V3.2-JWT-Acceptance.postman_collection.json',
+            environment, reporters:[], timeoutRequest:20000, ignoreRedirects:true
+          },(err,summary)=>{
+            if(err) return reject(new Error('NEWMAN_RUNTIME_FAILURE'));
+            const s=summary.run.stats;
+            console.log(JSON.stringify({requests:s.requests,assertions:s.assertions,failures:summary.run.failures.length}));
+            try { assert.equal(s.requests.total,20); assert.equal(s.requests.failed,0); assert.equal(s.assertions.total,30); assert.equal(summary.run.failures.length,0); resolve(); }
+            catch(e){ for(const f of summary.run.failures) console.error('FAILED_ITEM='+String(f.source?.name||'unknown')); reject(e); }
+          }));
+          console.log('POSTMAN_JWT_ACCEPTANCE=PASS');
+          JS
