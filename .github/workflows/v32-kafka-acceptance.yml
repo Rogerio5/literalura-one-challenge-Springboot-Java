@@ -32,6 +32,10 @@ jobs:
             echo "MAVEN_RATE_LIMIT_RETRY=$attempt"
             sleep "$((60 * attempt))"
           done
+      - name: Build and scan hardened runtime images
+        run: |
+          set -euo pipefail
+          bash docs/docker-hardening/build-and-scan.sh kafka
       - name: Real Kafka and authenticated REST acceptance
         shell: bash
         run: |
@@ -44,7 +48,9 @@ jobs:
             rm -rf "$lab"
           }
           trap cleanup EXIT
-          docker run -d --name literalura-ci-kafka -p 127.0.0.1:9092:9092 apache/kafka:4.3.2
+          docker run -d --name literalura-ci-kafka -p 127.0.0.1:9092:9092 "$(cat "$RUNNER_TEMP/literalura-kafka-scanned-id")"
+          test "$(docker inspect literalura-ci-kafka --format '{{.Image}}')" = "$(cat "$RUNNER_TEMP/literalura-kafka-scanned-id")"
+          echo HARDENED_RUNTIME_ID_kafka=PASS
           for i in $(seq 1 60); do
             if docker exec literalura-ci-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1; then break; fi
             sleep 2

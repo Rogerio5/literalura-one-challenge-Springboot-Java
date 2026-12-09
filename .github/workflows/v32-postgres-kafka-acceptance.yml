@@ -45,6 +45,11 @@ jobs:
           assert {k:sum(int(r.get(k,0)) for r in roots) for k in ('tests','failures','errors','skipped')} == dict(tests=96,failures=0,errors=0,skipped=0)
           print('JAVA_REGRESSION=PASS')
           PY
+      - name: Build and scan hardened runtime images
+        run: |
+          set -euo pipefail
+          bash docs/docker-hardening/build-and-scan.sh postgres
+          bash docs/docker-hardening/build-and-scan.sh kafka
       - name: Real Kafka and authenticated REST acceptance
         shell: bash
         run: |
@@ -59,13 +64,17 @@ jobs:
           }
           trap cleanup EXIT
           export PG_LAB_PASSWORD="$(openssl rand -hex 24)"
-          POSTGRES_PASSWORD="$PG_LAB_PASSWORD" docker run -d --name literalura-ci-postgres -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD -e POSTGRES_USER=literalura_ci -e POSTGRES_DB=literalura_ci postgres:16.16-alpine3.25
+          POSTGRES_PASSWORD="$PG_LAB_PASSWORD" docker run -d --name literalura-ci-postgres -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD -e POSTGRES_USER=literalura_ci -e POSTGRES_DB=literalura_ci "$(cat "$RUNNER_TEMP/literalura-postgres-scanned-id")"
+          test "$(docker inspect literalura-ci-postgres --format '{{.Image}}')" = "$(cat "$RUNNER_TEMP/literalura-postgres-scanned-id")"
+          echo HARDENED_RUNTIME_ID_postgres=PASS
           for i in $(seq 1 60); do
             if docker exec literalura-ci-postgres pg_isready -U literalura_ci -d literalura_ci >/dev/null 2>&1; then break; fi
             sleep 2
           done
           docker exec literalura-ci-postgres pg_isready -U literalura_ci -d literalura_ci
-          docker run -d --name literalura-ci-kafka -p 127.0.0.1:9092:9092 apache/kafka:4.3.2
+          docker run -d --name literalura-ci-kafka -p 127.0.0.1:9092:9092 "$(cat "$RUNNER_TEMP/literalura-kafka-scanned-id")"
+          test "$(docker inspect literalura-ci-kafka --format '{{.Image}}')" = "$(cat "$RUNNER_TEMP/literalura-kafka-scanned-id")"
+          echo HARDENED_RUNTIME_ID_kafka=PASS
           for i in $(seq 1 60); do
             if docker exec literalura-ci-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1; then break; fi
             sleep 2

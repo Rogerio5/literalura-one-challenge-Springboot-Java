@@ -18,3 +18,7 @@ Automated source scope and limited secret heuristics, runtime JAR and container 
 ## 06A.6 — Container remediation candidate
 
 Audit run 48314179370 failed container scanning: PostgreSQL OS 77 HIGH / 1 CRITICAL; Kafka OS 73 HIGH / 6 CRITICAL, plus library findings. JAR scan passed. Candidate images: postgres:16.16-alpine3.25 and apache/kafka:4.3.2 (official published tags). Kafka major upgrade requires real delivery regression. No severity exceptions. Pending Trivy and functional results; image digest pinning pending. No production migration or deployment.
+
+## 06A.9.5F — Candidate scan acceptance
+
+Commit 99773649e6599b475515180d5745b1d53a5ff0d6: [hardening run 48319251983](https://github.com/Rogerio5/literalura-one-challenge-Springboot-Java/actions/runs/48319251983), both candidate builds and strict Trivy scans passed with zero HIGH/CRITICAL findings. Gosu source 6456aaa0f3c854d199d0f037f068eb97515b7513 built with Go 1.27.3. Existing browser and official-image regressions passed (48319251975, 48319252113). V3.2 Actions and base image references now pinned; rebuilt images remain dependent on current Alpine package repositories. The integration workflow scans each built image immediately before using its exact local image ID, then verifies container identity. A local image ID is not a registry manifest digest. Hardened runtime acceptance and final audit remain pending. No merge or deploy.

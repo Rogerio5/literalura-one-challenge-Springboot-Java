@@ -2,7 +2,7 @@ name: V3.2 final security audit
 on:
   push:
     branches: ['feat/v3.2-security-jwt-versioning']
-    paths: ['.github/workflows/v32-final-audit.yml','docs/v32-audit.md','pom.xml','src/**','frontend-v32/**','postman/**']
+    paths: ['.github/workflows/v32-final-audit.yml','docs/v32-audit.md','docs/docker-hardening/**','pom.xml','src/**','frontend-v32/**','postman/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -77,14 +77,14 @@ jobs:
         run: |
           set -euo pipefail
           # Scan the packaged runtime including nested Java archives.
-          docker run --rm -v "$PWD/target:/scan:ro" aquasec/trivy:0.69.3 filesystem --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress /scan/literalura-0.0.1-SNAPSHOT.jar
+          docker run --rm -v "$PWD/target:/scan:ro" aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c filesystem --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress /scan/literalura-0.0.1-SNAPSHOT.jar
       - name: Container vulnerability scan
         if: ${{ !cancelled() && steps.jar_scan.outcome != 'skipped' }}
         run: |
           set -euo pipefail
           failed=0
-          for image in postgres:16.16-alpine3.25 apache/kafka:4.3.2; do
-            docker run --rm aquasec/trivy:0.69.3 image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress "$image" || failed=1
+          for component in postgres kafka; do
+            bash docs/docker-hardening/build-and-scan.sh "$component" || failed=1
           done
           exit "$failed"
       - name: Documentation gate
