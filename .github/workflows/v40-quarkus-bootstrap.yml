@@ -73,8 +73,8 @@ jobs:
           python - <<'PY'
           import glob, xml.etree.ElementTree as E
           roots=[E.parse(p).getroot() for p in glob.glob('quarkus-service/target/surefire-reports/TEST-*.xml')]
-          assert {k:sum(int(r.get(k,0)) for r in roots) for k in ('tests','failures','errors','skipped')} == dict(tests=36,failures=0,errors=0,skipped=0)
-          print('QUARKUS_SECURITY_TESTS=PASS')
+          assert {k:sum(int(r.get(k,0)) for r in roots) for k in ('tests','failures','errors','skipped')} == dict(tests=43,failures=0,errors=0,skipped=0)
+          print('QUARKUS_OPENAPI_SECURITY_TESTS=PASS')
           PY
       - name: Packaged runtime acceptance
         run: |
@@ -113,6 +113,21 @@ jobs:
           req('DELETE',lp,204,token=admin); req('DELETE',ap,204,token=admin)
           assert req('GET','/api/v1/livros',200,token=user)==[]
           print('V40_PACKAGED_JWT_RBAC=PASS')
+          def docs(path,expected,token=None,accept='application/json'):
+              r=urllib.request.Request(base+path,headers={'Accept':accept,**({'Authorization':'Bearer '+token} if token else {})})
+              try:
+                  with urllib.request.urlopen(r,timeout=10) as x: code=x.status; data=x.read()
+              except urllib.error.HTTPError as x: code=x.code; data=x.read()
+              assert code==expected,(path,code,expected)
+              return data
+          for path in ['/q/openapi','/q/swagger-ui/','/q/swagger-ui/swagger-ui.css']:
+              docs(path,401); docs(path,403,user)
+          spec=json.loads(docs('/q/openapi',200,admin))
+          scheme=spec['components']['securitySchemes']['bearerAuth']
+          assert scheme['type']=='http' and scheme['scheme']=='bearer'
+          assert b'Swagger UI' in docs('/q/swagger-ui/',200,admin,'text/html')
+          docs('/q/swagger-ui/swagger-ui.css',200,admin,'text/css')
+          print('V40_PACKAGED_OPENAPI_ADMIN_ONLY=PASS')
           PY
           sha256sum quarkus-service/target/quarkus-app/quarkus-run.jar
           echo QUARKUS_PACKAGED_RUNTIME=PASS
