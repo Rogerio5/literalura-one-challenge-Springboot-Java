@@ -27,7 +27,7 @@ import java.util.Optional;
 
 @Tag(name = "Autores", description = "Operacoes de gerenciamento de autores")
 @RestController
-@RequestMapping("/autores")
+@RequestMapping({"/autores", "/api/v1/autores"})
 public class AutorController {
 
     @Autowired

@@ -14,6 +14,7 @@ import org.springframework.test.context.ActiveProfiles;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@org.springframework.context.annotation.Import(br.com.literalura.security.LegacyRegressionSecurity.class)
 @SpringBootTest(properties = {
     "spring.datasource.url=jdbc:h2:mem:literalura_isolation",
     "spring.datasource.driver-class-name=org.h2.Driver",

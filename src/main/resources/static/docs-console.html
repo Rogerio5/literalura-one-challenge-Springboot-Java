@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>LiterAlura - API Developer Console</title>
+    <link rel="stylesheet"
+          href="/swagger-ui/swagger-ui.css">
+    <link rel="stylesheet"
+          href="/docs-console.css">
+</head>
+<body>
+    <header class="header">
+        <div>
+            <h1>LiterAlura</h1>
+            <p>API Developer Console | V3.2</p>
+        </div>
+        <span class="version">REST API v1</span>
+    </header>
+
+    <main>
+        <section id="login-panel" class="panel">
+            <h2>Acesso administrativo</h2>
+            <p>
+                Autentique-se para acessar a documentacao
+                OpenAPI protegida.
+            </p>
+
+            <form id="login-form">
+                <label for="username">Usuario</label>
+                <input id="username"
+                       autocomplete="username"
+                       maxlength="100"
+                       required>
+
+                <label for="password">Senha</label>
+                <input id="password"
+                       type="password"
+                       autocomplete="current-password"
+                       maxlength="72"
+                       required>
+
+                <button id="login-button" type="submit">
+                    Entrar
+                </button>
+            </form>
+        </section>
+
+        <section id="session-panel"
+                 class="panel"
+                 hidden>
+            <div class="session">
+                <strong>Documentacao administrativa</strong>
+                <button id="logout-button" type="button">
+                    Sair
+                </button>
+            </div>
+            <p>
+                O token permanece apenas na memoria
+                durante esta sessao.
+            </p>
+        </section>
+
+        <p id="status"
+           role="status"
+           aria-live="polite"></p>
+
+        <div id="swagger-ui"></div>
+    </main>
+
+    <script src="/swagger-ui/swagger-ui-bundle.js"></script>
+    <script src="/docs-console.js"></script>
+</body>
+</html>
