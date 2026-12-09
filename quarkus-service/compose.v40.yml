@@ -1,0 +1,85 @@
+name: literalura-v40-lab
+services:
+  postgres:
+    image: literalura-v40-postgres:ci
+    environment:
+      POSTGRES_USER: literalura_v40_ci
+      POSTGRES_DB: literalura_v40_ci
+      POSTGRES_PASSWORD: ${V40_DB_PASSWORD:?required}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [data]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB -At -v ON_ERROR_STOP=1 -c 'SELECT 1' | grep -qx 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+  kafka:
+    image: literalura-v40-kafka:ci
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    networks: [data]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "localhost:9092", "--list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  backend:
+    image: literalura-v40-backend:ci
+    environment:
+      QUARKUS_HTTP_HOST: 0.0.0.0
+      V40_DB_URL: jdbc:postgresql://postgres:5432/literalura_v40_ci
+      V40_DB_USER: literalura_v40_ci
+      V40_DB_PASSWORD: ${V40_DB_PASSWORD:?required}
+      V40_KAFKA_BOOTSTRAP: kafka:9092
+      V40_KAFKA_TOPIC: literalura.v40.livros.compose
+      V40_JWT_PRIVATE_KEY: /keys/private.pem
+      V40_JWT_PUBLIC_KEY: /keys/public.pem
+      V40_ADMIN_USERNAME: ${V40_ADMIN_USERNAME:?required}
+      V40_USER_USERNAME: ${V40_USER_USERNAME:?required}
+      V40_ADMIN_PASSWORD_HASH: ${V40_ADMIN_PASSWORD_HASH:?required}
+      V40_USER_PASSWORD_HASH: ${V40_USER_PASSWORD_HASH:?required}
+    volumes:
+      - ${V40_CONTAINER_KEYS:?required}:/keys:ro
+    networks: [data, edge]
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+    user: "10001:10001"
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=128m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 768m
+    pids_limit: 256
+  frontend:
+    image: literalura-v40-frontend:ci
+    ports: ["127.0.0.1:4174:8080"]
+    networks: [edge]
+    depends_on: [backend]
+    user: "10001:10001"
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=64m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    pids_limit: 64
+networks:
+  data: {internal: true}
+  edge: {}
+volumes:
+  pgdata: {}

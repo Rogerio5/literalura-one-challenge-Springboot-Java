@@ -8,7 +8,7 @@ permissions:
 jobs:
   bootstrap:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       V40_DB_URL: jdbc:postgresql://127.0.0.1:5543/literalura_v40_ci
       V40_DB_USER: literalura_v40_ci
@@ -270,6 +270,16 @@ jobs:
       - name: Remove isolated database
         if: always()
         run: docker rm -f -v literalura-v40-ci-db || true
+      - name: Container build, scan and isolated acceptance
+        run: bash quarkus-service/scripts/docker-acceptance.sh
+      - name: Publish Docker evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: literalura-v40-docker-${{ github.run_id }}-${{ github.run_attempt }}
+          path: quarkus-service/target/docker-evidence/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Remove temporary signing keys
         if: always()
         run: |
