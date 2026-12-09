@@ -1,12 +1,16 @@
 FROM golang:1.27.3-alpine AS gosu-builder
 
+RUN apk add --no-cache git ca-certificates
+
 ENV CGO_ENABLED=0 \
     GOTOOLCHAIN=local \
+    GOPROXY=https://proxy.golang.org,direct \
     GOSUMDB=sum.golang.org \
     GOBIN=/out
 
 RUN set -eux; \
     go version; \
+    git --version; \
     go install -trimpath github.com/tianon/gosu@v1.19.0; \
     test -x /out/gosu; \
     go version -m /out/gosu; \

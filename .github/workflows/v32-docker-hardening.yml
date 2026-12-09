@@ -59,6 +59,7 @@ jobs:
             -c 'cat /etc/os-release; apk info -v'
 
       - name: Export candidate for Trivy
+        id: export_image
         env:
           COMPONENT: ${{ matrix.component }}
         run: |
@@ -135,7 +136,7 @@ jobs:
           PY
 
       - name: Strict Trivy verification
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.export_image.outcome == 'success' }}
         run: |
           set -euo pipefail
 
