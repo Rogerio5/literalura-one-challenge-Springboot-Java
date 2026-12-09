@@ -14,3 +14,7 @@ JWT HS256 with minimum 256-bit key, BCrypt cost 12, explicit roles, stateless se
 ## Open gates
 
 Automated source scope and limited secret heuristics, runtime JAR and container vulnerability scans, dependency inventory and source hashes must complete. GitHub actions still use mutable version tags; pin verified upstream commits before final release. Scanner and database image tags are also mutable. No claim of complete secret history scanning, SBOM, production hardening or absence of vulnerabilities. Audit remains REVIEW_REQUIRED until results and findings are reviewed. No merge or deploy authorized.
+
+## 06A.6 — Container remediation candidate
+
+Audit run 48314179370 failed container scanning: PostgreSQL OS 77 HIGH / 1 CRITICAL; Kafka OS 73 HIGH / 6 CRITICAL, plus library findings. JAR scan passed. Candidate images: postgres:16.16-alpine3.25 and apache/kafka:4.3.2 (official published tags). Kafka major upgrade requires real delivery regression. No severity exceptions. Pending Trivy and functional results; image digest pinning pending. No production migration or deployment.

@@ -59,13 +59,13 @@ jobs:
           }
           trap cleanup EXIT
           export PG_LAB_PASSWORD="$(openssl rand -hex 24)"
-          POSTGRES_PASSWORD="$PG_LAB_PASSWORD" docker run -d --name literalura-ci-postgres -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD -e POSTGRES_USER=literalura_ci -e POSTGRES_DB=literalura_ci postgres:16
+          POSTGRES_PASSWORD="$PG_LAB_PASSWORD" docker run -d --name literalura-ci-postgres -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD -e POSTGRES_USER=literalura_ci -e POSTGRES_DB=literalura_ci postgres:16.16-alpine3.25
           for i in $(seq 1 60); do
             if docker exec literalura-ci-postgres pg_isready -U literalura_ci -d literalura_ci >/dev/null 2>&1; then break; fi
             sleep 2
           done
           docker exec literalura-ci-postgres pg_isready -U literalura_ci -d literalura_ci
-          docker run -d --name literalura-ci-kafka -p 127.0.0.1:9092:9092 apache/kafka:3.9.1
+          docker run -d --name literalura-ci-kafka -p 127.0.0.1:9092:9092 apache/kafka:4.3.2
           for i in $(seq 1 60); do
             if docker exec literalura-ci-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1; then break; fi
             sleep 2

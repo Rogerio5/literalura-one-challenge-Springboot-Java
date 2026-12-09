@@ -83,7 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           failed=0
-          for image in postgres:16 apache/kafka:3.9.1; do
+          for image in postgres:16.16-alpine3.25 apache/kafka:4.3.2; do
             docker run --rm aquasec/trivy:0.69.3 image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress "$image" || failed=1
           done
           exit "$failed"
