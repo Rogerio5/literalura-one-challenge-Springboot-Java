@@ -31,16 +31,20 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: maven
+          cache-dependency-path: |
+            pom.xml
+            quarkus-service/pom.xml
       - name: Build Spring baseline
         run: |
           echo "V41_JAVA17=$(command -v java)" >> "$GITHUB_ENV"
-          mvn -B --no-transfer-progress -DskipTests package
+          bash v41-integration/maven-retry.sh -DskipTests package
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
           distribution: temurin
           java-version: '21'
       - name: Build Quarkus baseline
-        run: mvn -B --no-transfer-progress -f quarkus-service/pom.xml -DskipTests package
+        run: bash v41-integration/maven-retry.sh -f quarkus-service/pom.xml -DskipTests package
       - name: Start isolated PostgreSQL
         id: postgres
         run: |

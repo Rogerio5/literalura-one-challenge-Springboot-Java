@@ -9,3 +9,7 @@ Run 48433002993, job 148764321826: V41_KAFKA_CLIENT_BINARY=PASS and prior real a
 ## Spring image build context
 
 Run 48434268269, job 148768732527: Python wheel and Playwright installation passed. Spring Maven build passed; Docker COPY failed because the root .dockerignore excludes target. Stage only the already-built JAR and Dockerfile in a temporary minimal context, verify the JAR SHA256 and clean the context. Root .dockerignore and all security gates remain unchanged. Fresh CI acceptance pending.
+
+## Maven Central rate limiting
+
+Run 48435162529, job 148771895603: foundation passed; Spring build failed resolving the unchanged Spring Boot 3.2.5 parent POM because Maven Central repeatedly returned HTTP 429. Configure Maven cache for both POMs and bounded retry only for explicit rate-limit failures (60/120/180 seconds, four total attempts), forcing Maven to retry resolution. No alternate repository, dependency changes or skipped acceptance gates. The previous Docker build-context fix has not yet been exercised by CI.
