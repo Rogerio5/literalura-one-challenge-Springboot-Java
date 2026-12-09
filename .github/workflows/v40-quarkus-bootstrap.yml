@@ -1,0 +1,61 @@
+name: V4.0 Quarkus bootstrap
+on:
+  push:
+    branches: ['feat/v4.0-quarkus']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bootstrap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Preserve V3.2 baseline
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor c68d04dfea482918d89fd0ce9f647d3271c211c9 HEAD
+          python - <<'PY'
+          import subprocess
+          files=subprocess.check_output(['git','diff','--name-only','c68d04dfea482918d89fd0ce9f647d3271c211c9','HEAD'],text=True).splitlines()
+          assert files and all(x.startswith(('quarkus-service/','docs/v40/')) or x=='.github/workflows/v40-quarkus-bootstrap.yml' for x in files), files
+          print('V32_BASELINE_PRESERVED=PASS')
+          PY
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: quarkus-service/pom.xml
+      - name: Compile and test Quarkus
+        run: |
+          set -euo pipefail
+          java -version
+          mvn -version
+          mvn -B --no-transfer-progress -f quarkus-service/pom.xml clean verify
+          python - <<'PY'
+          import glob, xml.etree.ElementTree as E
+          roots=[E.parse(p).getroot() for p in glob.glob('quarkus-service/target/surefire-reports/TEST-*.xml')]
+          assert {k:sum(int(r.get(k,0)) for r in roots) for k in ('tests','failures','errors','skipped')} == dict(tests=5,failures=0,errors=0,skipped=0)
+          print('QUARKUS_BOOTSTRAP_TESTS=PASS')
+          PY
+      - name: Packaged runtime acceptance
+        run: |
+          set -euo pipefail
+          java -jar quarkus-service/target/quarkus-app/quarkus-run.jar > "$RUNNER_TEMP/quarkus.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8083/q/health/ready > "$RUNNER_TEMP/ready.json"; then break; fi
+            if ! kill -0 "$pid" 2>/dev/null; then tail -50 "$RUNNER_TEMP/quarkus.log"; exit 1; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8083/q/health/ready | python -c 'import json,sys; assert json.load(sys.stdin)["status"]=="UP"'
+          curl -fsS http://127.0.0.1:8083/api/v1/status | python -c 'import json,sys; assert json.load(sys.stdin)==dict(service="literalura-quarkus",version="4.0.0-SNAPSHOT",phase="bootstrap")'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8083/api/v1/livros)" = 404
+          sha256sum quarkus-service/target/quarkus-app/quarkus-run.jar
+          echo QUARKUS_PACKAGED_RUNTIME=PASS
+          echo V40_BOOTSTRAP_ACCEPTANCE=PASS
