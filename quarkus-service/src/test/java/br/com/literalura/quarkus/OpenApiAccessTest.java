@@ -14,7 +14,7 @@ class OpenApiAccessTest {
     @Test void userSpec(){given().auth().oauth2(TestLogin.login("USER")).get(SPEC).then().statusCode(403);}
     @Test void anonymousUi(){given().get(UI).then().statusCode(401);}
     @Test void userUi(){given().auth().oauth2(TestLogin.login("USER")).get(UI).then().statusCode(403);}
-    @Test void adminUi(){TestLogin.admin().get(UI).then().statusCode(200).body(containsString("Swagger UI"));}
+    @Test void adminUi(){TestLogin.admin().get(UI).then().statusCode(200).contentType("text/html").body(containsString("id=\"swagger-ui\"")).body(containsString("swagger-ui-bundle.js")).body(containsString("SwaggerUIBundle("));}
     @Test void assetsProtected(){given().get(UI+"swagger-ui.css").then().statusCode(401);given().auth().oauth2(TestLogin.login("USER")).get(UI+"swagger-ui.css").then().statusCode(403);TestLogin.admin().get(UI+"swagger-ui.css").then().statusCode(200);}
     @Test void specContract(){
         JsonPath spec=TestLogin.admin().accept("application/json").get(SPEC).then().statusCode(200).extract().jsonPath();

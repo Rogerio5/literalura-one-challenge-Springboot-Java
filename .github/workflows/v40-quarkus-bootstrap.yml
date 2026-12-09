@@ -125,7 +125,11 @@ jobs:
           spec=json.loads(docs('/q/openapi',200,admin))
           scheme=spec['components']['securitySchemes']['bearerAuth']
           assert scheme['type']=='http' and scheme['scheme']=='bearer'
-          assert b'Swagger UI' in docs('/q/swagger-ui/',200,admin,'text/html')
+          html=docs('/q/swagger-ui/',200,admin,'text/html')
+          assert all(marker in html for marker in [b'id="swagger-ui"',b'swagger-ui-bundle.js',b'SwaggerUIBundle('])
+          docs('/q/swagger-ui/swagger-ui-bundle.js',401)
+          docs('/q/swagger-ui/swagger-ui-bundle.js',403,user)
+          docs('/q/swagger-ui/swagger-ui-bundle.js',200,admin,'application/javascript')
           docs('/q/swagger-ui/swagger-ui.css',200,admin,'text/css')
           print('V40_PACKAGED_OPENAPI_ADMIN_ONLY=PASS')
           PY
