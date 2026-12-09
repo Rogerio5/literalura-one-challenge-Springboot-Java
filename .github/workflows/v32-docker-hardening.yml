@@ -1,0 +1,149 @@
+name: V3.2 Docker hardening diagnostics
+
+on:
+  push:
+    branches:
+      - feat/v3.2-security-jwt-versioning
+    paths:
+      - 'docs/docker-hardening/**'
+      - '.github/workflows/v32-docker-hardening.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hardening:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        component:
+          - postgres
+          - kafka
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Build hardened candidate
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          set -euo pipefail
+
+          image="literalura-${COMPONENT}:hardening"
+
+          docker build --pull --no-cache \
+            -f "docs/docker-hardening/Dockerfile.${COMPONENT}" \
+            -t "$image" .
+
+          docker image inspect "$image" \
+            --format 'IMAGE_ID={{.Id}} USER={{.Config.User}}'
+
+          echo "CANDIDATE_BUILD=PASS"
+
+      - name: Inspect installed packages
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          set -euo pipefail
+
+          docker run --rm \
+            --network none \
+            --entrypoint /bin/sh \
+            "literalura-${COMPONENT}:hardening" \
+            -c 'cat /etc/os-release; apk info -v'
+
+      - name: Export candidate for Trivy
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p "$RUNNER_TEMP/hardening"
+
+          docker save \
+            "literalura-${COMPONENT}:hardening" \
+            -o "$RUNNER_TEMP/hardening/image.tar"
+
+          sha256sum "$RUNNER_TEMP/hardening/image.tar"
+
+      - name: Vulnerability inventory
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          set -euo pipefail
+
+          docker run --rm \
+            -v "$RUNNER_TEMP/hardening:/scan" \
+            aquasec/trivy:0.69.3 image \
+            --input /scan/image.tar \
+            --scanners vuln \
+            --format json \
+            --output /scan/report.json \
+            --severity HIGH,CRITICAL \
+            --exit-code 0 \
+            --no-progress
+
+          python - <<'PY'
+          import json
+          import os
+          from collections import Counter
+          from pathlib import Path
+
+          path = Path(os.environ["RUNNER_TEMP"]) / "hardening/report.json"
+          report = json.loads(path.read_text())
+
+          results = report.get("Results")
+
+          if not results:
+              raise SystemExit("SCAN_RESULTS_MISSING")
+
+          counts = Counter()
+
+          for result in results:
+              target = result.get("Target", "")
+              kind = result.get("Type", "")
+
+              print(f"SCAN_TARGET={target}")
+              print(f"SCAN_TYPE={kind}")
+
+              for vuln in result.get("Vulnerabilities") or []:
+                  severity = vuln.get("Severity", "")
+                  counts[severity] += 1
+
+                  print(
+                      vuln.get("VulnerabilityID"),
+                      severity,
+                      vuln.get("PkgName"),
+                      "installed=" + vuln.get("InstalledVersion", ""),
+                      "fixed=" + vuln.get("FixedVersion", ""),
+                  )
+
+          print("HIGH_COUNT=" + str(counts["HIGH"]))
+          print("CRITICAL_COUNT=" + str(counts["CRITICAL"]))
+
+          if counts["HIGH"] or counts["CRITICAL"]:
+              print("HARDENING_SECURITY_GATE=FAIL")
+              raise SystemExit(1)
+
+          print("HARDENING_SECURITY_GATE=PASS")
+          PY
+
+      - name: Strict Trivy verification
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+
+          docker run --rm \
+            -v "$RUNNER_TEMP/hardening:/scan:ro" \
+            aquasec/trivy:0.69.3 image \
+            --input /scan/image.tar \
+            --scanners vuln \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            --no-progress

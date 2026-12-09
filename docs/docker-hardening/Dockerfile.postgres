@@ -1,0 +1,5 @@
+FROM postgres:16.16-alpine3.25
+
+USER root
+
+RUN apk upgrade --no-cache
