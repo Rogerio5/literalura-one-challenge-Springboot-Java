@@ -1,0 +1,55 @@
+import {chromium} from 'playwright';
+import assert from 'node:assert/strict';
+const origin='http://127.0.0.1:4174';
+const browser=await chromium.launch({headless:true});
+try{
+ const context=await browser.newContext();
+ await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+ const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(origin);
+ async function login(role){await page.locator('#user').fill(process.env['V40_'+role+'_USERNAME']);await page.locator('#pass').fill(process.env['V40_'+role+'_PASSWORD']);await page.getByRole('button',{name:'Entrar',exact:true}).click();await page.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();}
+ await login('ADMIN');
+ await page.getByText('Online',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Autores',exact:true}).click();
+ await page.getByLabel('Nome',{exact:true}).fill('Autor Browser');
+ await page.getByLabel('Ano de nascimento').fill('1980');
+ await page.getByRole('button',{name:'Cadastrar',exact:true}).click();
+ await page.getByRole('cell',{name:'Autor Browser',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Livros',exact:true}).click();
+ await page.getByLabel('Titulo',{exact:true}).fill('Livro Browser');
+ await page.getByLabel('Ano de publicacao').fill('2020');
+ await page.getByLabel('Autor',{exact:true}).selectOption({label:'Autor Browser'});
+ await page.getByRole('button',{name:'Cadastrar',exact:true}).click();
+ let row=page.getByRole('row').filter({hasText:'Livro Browser'});await row.waitFor();
+ await row.getByRole('button',{name:'Editar'}).click();
+ await page.getByLabel('Titulo',{exact:true}).fill('Livro Browser Editado');
+ await page.getByRole('button',{name:'Salvar alteracao'}).click();
+ await page.getByRole('cell',{name:'Livro Browser Editado',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Kafka',exact:true}).click();
+ for(let i=0;i<30;i++){if(await page.getByText('CONSUMIDO',{exact:true}).count()>0)break;await page.getByRole('button',{name:'Atualizar dados'}).click();await page.waitForTimeout(500);}
+ await page.getByText('CONSUMIDO',{exact:true}).first().waitFor();
+ await page.getByRole('button',{name:'Documentacao',exact:true}).click();
+ const frame=page.frameLocator('iframe[title="Swagger protegido"]');
+ await frame.locator('.opblock').first().waitFor({timeout:30000});
+ const op=frame.locator('.opblock-get').filter({hasText:'/api/v1/autores'}).first();
+ await op.locator('.opblock-summary').click();
+ await op.getByRole('button',{name:'Try it out'}).click();
+ const request=page.waitForResponse(r=>r.url()===origin+'/api/v1/autores'&&r.request().method()==='GET');
+ await op.getByRole('button',{name:'Execute',exact:true}).click();
+ assert.equal((await request).status(),200);
+ await page.getByRole('button',{name:'Livros',exact:true}).click();page.once('dialog',d=>d.accept());
+ await page.getByRole('row').filter({hasText:'Livro Browser Editado'}).getByRole('button',{name:'Excluir'}).click();
+ await page.getByRole('cell',{name:'Livro Browser Editado',exact:true}).waitFor({state:'detached'});
+ await page.getByRole('button',{name:'Autores',exact:true}).click();page.once('dialog',d=>d.accept());
+ await page.getByRole('row').filter({hasText:'Autor Browser'}).getByRole('button',{name:'Excluir'}).click();
+ await page.getByRole('cell',{name:'Autor Browser',exact:true}).waitFor({state:'detached'});
+ await page.getByRole('button',{name:'Sair',exact:true}).click();await login('USER');
+ await page.getByRole('heading',{name:'Catalogo de livros'}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Cadastrar',exact:true}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'Documentacao',exact:true}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'Kafka',exact:true}).count(),0);
+ assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
+ await page.reload();await page.getByRole('heading',{name:'Acessar plataforma'}).waitFor();
+ assert.deepEqual(errors,[]);
+ console.log('V40_BROWSER_REACT_SWAGGER=PASS');
+}finally{await browser.close();}

@@ -35,6 +35,22 @@ jobs:
           java-version: '21'
           cache: maven
           cache-dependency-path: quarkus-service/pom.xml
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.15.0'
+      - name: Build independent React frontend
+        working-directory: quarkus-service/frontend
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm audit --audit-level=high
+      - name: Browser tooling
+        run: |
+          mkdir -p "$RUNNER_TEMP/v40-browser"
+          cd "$RUNNER_TEMP/v40-browser"
+          npm init -y
+          npm install --save-exact --ignore-scripts playwright@1.56.1 newman@6.2.3
+          npx playwright install --with-deps chromium
       - name: Start isolated PostgreSQL
         run: |
           set -euo pipefail
@@ -165,6 +181,41 @@ jobs:
           sha256sum quarkus-service/target/quarkus-app/quarkus-run.jar
           echo QUARKUS_PACKAGED_RUNTIME=PASS
           echo V40_BOOTSTRAP_ACCEPTANCE=PASS
+      - name: React browser and Postman acceptance
+        run: |
+          set -euo pipefail
+          export V40_KAFKA_TOPIC=literalura.v40.livros.runtime
+          java -jar quarkus-service/target/quarkus-app/quarkus-run.jar > "$RUNNER_TEMP/v40-browser-backend.log" 2>&1 &
+          backend=$!
+          frontend=
+          trap 'if [[ -n "$frontend" ]]; then kill "$frontend" 2>/dev/null || true; fi; kill "$backend" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8083/q/health/ready >/dev/null; then break; fi
+            if ! kill -0 "$backend" 2>/dev/null; then tail -40 "$RUNNER_TEMP/v40-browser-backend.log"; exit 1; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8083/q/health/ready >/dev/null
+          (cd quarkus-service/frontend && exec node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4174 --strictPort) > "$RUNNER_TEMP/v40-frontend.log" 2>&1 &
+          frontend=$!
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4174/ >/dev/null; then break; fi
+            sleep 1
+          done
+          cp quarkus-service/frontend/browser-acceptance.mjs "$RUNNER_TEMP/v40-browser/"
+          cd "$RUNNER_TEMP/v40-browser"
+          node browser-acceptance.mjs
+          node --input-type=module <<'JS'
+          import newman from 'newman';
+          import assert from 'node:assert/strict';
+          const values=[{key:'isolatedLab',value:'true'},{key:'baseUrl',value:'http://127.0.0.1:4174'}];
+          for(const role of ['admin','user'])for(const key of ['Username','Password'])values.push({key:role+key,value:process.env['V40_'+role.toUpperCase()+'_'+key.toUpperCase()]});
+          await new Promise((resolve,reject)=>newman.run({collection:process.env.GITHUB_WORKSPACE+'/quarkus-service/postman/LiterAlura-V4.0.postman_collection.json',environment:{values},reporters:[],timeoutRequest:20000,ignoreRedirects:true},(err,summary)=>{
+            if(err)return reject(Error('NEWMAN_RUNTIME_FAILURE'));
+            try{assert.equal(summary.run.stats.requests.total,15);assert.equal(summary.run.stats.assertions.total,15);assert.equal(summary.run.failures.length,0);resolve();}
+            catch(e){for(const f of summary.run.failures)console.error('FAILED_ITEM='+String(f.source?.name||'unknown'));reject(e);}
+          }));
+          console.log('V40_POSTMAN_ACCEPTANCE=PASS');
+          JS
       - name: Verify database migrations and cleanup
         run: |
           set -euo pipefail
