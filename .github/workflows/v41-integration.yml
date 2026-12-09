@@ -103,10 +103,14 @@ jobs:
           V40_KAFKA_BOOTSTRAP: 127.0.0.1:9092
           V40_KAFKA_TOPIC: literalura.v40.livros.runtime
         run: bash v41-integration/real-acceptance.sh
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
       - name: Install isolated browser and Kafka client
         run: |
           python3 -m venv "$RUNNER_TEMP/v41-venv"
-          "$RUNNER_TEMP/v41-venv/bin/pip" install confluent-kafka==2.11.1
+          "$RUNNER_TEMP/v41-venv/bin/python" -m pip install --only-binary=:all: confluent-kafka==2.11.1
+          "$RUNNER_TEMP/v41-venv/bin/python" -c 'import sys, confluent_kafka; assert sys.version_info[:2] == (3,12); assert confluent_kafka.version()[0] == "2.11.1"; print("V41_KAFKA_CLIENT_BINARY=PASS")'
           echo "V41_PYTHON=$RUNNER_TEMP/v41-venv/bin/python" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/v41-browser"
           cp v41-integration/browser.cjs "$RUNNER_TEMP/v41-browser/"
