@@ -23,7 +23,7 @@ SPRING_SQL_INIT_MODE=never SPRING_KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:9092 \
 SPRING_KAFKA_LISTENER_AUTO_STARTUP=true LITERALURA_KAFKA_ENABLED=true \
 LITERALURA_ADMIN_USERNAME="$V40_ADMIN_USERNAME" LITERALURA_USER_USERNAME="$V40_USER_USERNAME" \
 LITERALURA_ADMIN_PASSWORD_HASH="$V40_ADMIN_PASSWORD_HASH" LITERALURA_USER_PASSWORD_HASH="$V40_USER_PASSWORD_HASH" \
-"$V41_JAVA17" -jar target/literalura-0.0.1-SNAPSHOT.jar > "$RUNNER_TEMP/v41-spring.log" 2>&1 &
+"$V41_JAVA17" -jar v41-integration/spring/target/literalura-0.0.1-SNAPSHOT.jar > "$RUNNER_TEMP/v41-spring.log" 2>&1 &
 spring_pid=$!
 java -jar quarkus-service/target/quarkus-app/quarkus-run.jar > "$RUNNER_TEMP/v41-quarkus.log" 2>&1 &
 quarkus_pid=$!
