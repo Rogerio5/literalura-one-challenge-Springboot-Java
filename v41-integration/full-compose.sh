@@ -19,11 +19,11 @@ mkdir -p "$out"
 docker rm -f -v literalura-v40-ci-db literalura-v40-ci-kafka >/dev/null
 # Use a minimal temporary build context instead of bypassing the root .dockerignore.
 spring_context="$(mktemp -d "$RUNNER_TEMP/v41-spring-build.XXXXXX")"
-test -s target/literalura-0.0.1-SNAPSHOT.jar
+test -s v41-integration/spring/target/literalura-0.0.1-SNAPSHOT.jar
 mkdir -p "$spring_context/target"
-install -m 644 target/literalura-0.0.1-SNAPSHOT.jar "$spring_context/target/literalura-0.0.1-SNAPSHOT.jar"
+install -m 644 v41-integration/spring/target/literalura-0.0.1-SNAPSHOT.jar "$spring_context/target/literalura-0.0.1-SNAPSHOT.jar"
 install -m 644 v41-integration/Dockerfile.spring "$spring_context/Dockerfile"
-test "$(sha256sum target/literalura-0.0.1-SNAPSHOT.jar | cut -d' ' -f1)" = "$(sha256sum "$spring_context/target/literalura-0.0.1-SNAPSHOT.jar" | cut -d' ' -f1)"
+test "$(sha256sum v41-integration/spring/target/literalura-0.0.1-SNAPSHOT.jar | cut -d' ' -f1)" = "$(sha256sum "$spring_context/target/literalura-0.0.1-SNAPSHOT.jar" | cut -d' ' -f1)"
 docker build --pull -t literalura-v41-spring:ci "$spring_context"
 rm -rf "$spring_context"
 echo V41_SPRING_BUILD_CONTEXT=PASS
