@@ -35,7 +35,23 @@ for part in spring quarkus gateway postgres kafka; do
   docker image inspect --format '{{.Id}}' "$image" > "$out/$part.image-id"
   scan="$(mktemp -d)"
   docker save "$image" -o "$scan/image.tar"
-  docker run --rm -v "$scan:/scan:ro" -v "$out:/reports" aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c image --input /scan/image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --format json --output "/reports/$part.trivy.json" --no-progress
+  scan_rc=0
+  docker run --rm -v "$scan:/scan:ro" -v "$out:/reports" aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c image --input /scan/image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --format json --output "/reports/$part.trivy.json" --no-progress || scan_rc=$?
+  if [[ -s "$out/$part.trivy.json" ]]; then
+    python3 - "$out/$part.trivy.json" <<'PY'
+import json,sys
+data=json.load(open(sys.argv[1]))
+for result in data.get("Results") or []:
+    for vuln in result.get("Vulnerabilities") or []:
+        if vuln.get("Severity") in ("HIGH","CRITICAL"):
+            print("V41_TRIVY_FINDING", json.dumps({k:vuln.get(k) for k in ("VulnerabilityID","PkgName","InstalledVersion","FixedVersion","Severity")},ensure_ascii=True))
+PY
+  fi
+  if [[ "$scan_rc" != 0 ]]; then
+    echo "V41_TRIVY_$part=FAIL (exit $scan_rc)"
+    rm -rf "$scan"
+    exit "$scan_rc"
+  fi
   rm -rf "$scan"
   echo "V41_TRIVY_$part=PASS"
 done

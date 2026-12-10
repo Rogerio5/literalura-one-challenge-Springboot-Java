@@ -13,3 +13,7 @@ Run 48434268269, job 148768732527: Python wheel and Playwright installation pass
 ## Maven Central rate limiting
 
 Run 48435162529, job 148771895603: foundation passed; Spring build failed resolving the unchanged Spring Boot 3.2.5 parent POM because Maven Central repeatedly returned HTTP 429. Configure Maven cache for both POMs and bounded retry only for explicit rate-limit failures (60/120/180 seconds, four total attempts), forcing Maven to retry resolution. No alternate repository, dependency changes or skipped acceptance gates. The previous Docker build-context fix has not yet been exercised by CI.
+
+## Trivy diagnostics
+
+Run 48435502582: Maven builds, real acceptance, Kafka binary client and Spring build context passed. All five images built. Spring image Trivy scan exited 1; exact finding IDs were not available in logs and artifact publication was skipped. Emit selected vulnerability fields from the JSON report and upload partial evidence even on failure. The original Trivy severity threshold and exit code remain mandatory. Remediation depends on the actual findings; no vulnerability exception added.
