@@ -34,11 +34,13 @@ jobs:
           cache: maven
           cache-dependency-path: |
             pom.xml
+            v41-integration/spring/pom.xml
             quarkus-service/pom.xml
-      - name: Build Spring baseline
+      - name: Build and test isolated Spring candidate
         run: |
           echo "V41_JAVA17=$(command -v java)" >> "$GITHUB_ENV"
-          bash v41-integration/maven-retry.sh -DskipTests package
+          bash v41-integration/maven-retry.sh -f v41-integration/spring/pom.xml clean verify
+          echo V41_SPRING_REGRESSION=PASS
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
           distribution: temurin
